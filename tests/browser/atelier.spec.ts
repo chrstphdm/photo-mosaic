@@ -58,7 +58,7 @@ test("import, select, prioritize, diagnose and undo in the integrated atelier", 
   await page.getByRole("button", { name: "Afficher les photos" }).click();
   await page.getByRole("button", { name: "Exporter", exact: true }).click();
   const exporter = page.getByRole("dialog", { name: "Exporter la mosaïque" });
-  await exporter.getByLabel("Profil", { exact: true }).selectOption("screen");
+  await exporter.getByRole("combobox", { name: "Profil", exact: true }).selectOption("screen");
   await exporter.getByLabel("PNG").check();
   await expect(exporter.getByText("Points à vérifier")).toBeVisible();
   await expect(exporter.getByRole("button", { name: "Générer les fichiers" })).toBeDisabled();
