@@ -128,3 +128,11 @@ test("Google Photos without a configured OAuth client has an actionable local fa
   await panel.getByRole("button", { name: "Fermer" }).click();
   await expect(page.getByRole("button", { name: "Google Photos", exact: true })).toBeEnabled();
 });
+test("Google Drive missing picker configuration is explained", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Google Drive", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Importer Google Drive" });
+  await expect(panel.getByRole("status")).toContainText("GOOGLE_PICKER_API_KEY");
+  await panel.getByRole("button", { name: "Fermer" }).click();
+  await expect(page.getByRole("button", { name: "Google Drive", exact: true })).toBeEnabled();
+});

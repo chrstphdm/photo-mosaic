@@ -11,15 +11,18 @@ type Status = {
 };
 export function GooglePanel({
   token,
+  kind,
   onComplete,
   onClose,
 }: {
   token: string;
+  kind: "photos" | "drive";
   onComplete: (ids: string[], message: string) => void;
   onClose: () => void;
 }) {
   const [status, setStatus] = useState<Status>(),
     [error, setError] = useState("");
+  const name = kind === "photos" ? "Google Photos" : "Google Drive";
   useEffect(() => {
     let alive = true,
       started = false;
@@ -30,7 +33,7 @@ export function GooglePanel({
           "X-Photo-Mosaic-Token": token,
           ...(method === "POST" ? { "Content-Type": "application/json" } : {}),
         },
-        ...(method === "POST" ? { body: "{}" } : {}),
+        ...(method === "POST" ? { body: JSON.stringify({ kind }) } : {}),
       });
       const data = await r.json();
       if (!r.ok) throw Error(data.message);
@@ -58,7 +61,7 @@ export function GooglePanel({
       alive = false;
       clearInterval(interval);
     };
-  }, [token]);
+  }, [token, kind]);
   const terminal = status && ["done", "error", "cancelled"].includes(status.phase);
   const cancel = async () => {
     try {
@@ -74,11 +77,12 @@ export function GooglePanel({
     }
   };
   return (
-    <section className="google-panel" aria-label="Importer Google Photos">
-      <strong>Google Photos</strong>
+    <section className="google-panel" aria-label={"Importer " + name}>
+      <strong>{name}</strong>
       <p className="subtle">
-        Sélection explicite ; les fichiers récupérés peuvent être recompressés par Google. Les
-        albums partagés peuvent être absents.
+        {kind === "photos"
+          ? "Sélection explicite ; les fichiers récupérés peuvent être recompressés par Google. Les albums partagés peuvent être absents."
+          : "Sélectionnez les fichiers eux-mêmes, pas seulement le dossier. Les octets sont vérifiés par empreinte lorsque Drive en fournit une."}
       </p>
       <p role="status">{error || status?.message || "Préparation…"}</p>
       {status?.authUrl && !error && (

@@ -4,6 +4,13 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
+import {
+  driveScope,
+  downloadDrive,
+  parseDriveSelection,
+  type DriveConfig,
+  type DriveItem,
+} from "./drive.ts";
 import { ImportError, type PhotoStore } from "./store.ts";
 
 export const photosScope = "https://www.googleapis.com/auth/photospicker.mediaitems.readonly";
@@ -16,6 +23,7 @@ const equal = (a: string, b: string) => {
 };
 const durations = (v: unknown, fallback: number) =>
   typeof v === "string" && /^\d+(\.\d+)?s$/.test(v) ? Number(v.slice(0, -1)) * 1000 : fallback;
+type Kind = "photos" | "drive";
 type Phase =
   "idle" | "authorize" | "connecting" | "pick" | "download" | "done" | "error" | "cancelled";
 type Status = {
@@ -28,9 +36,16 @@ type Status = {
   failed: number;
   duplicates: number;
   cleanupFailed?: boolean;
+  verified?: number;
+  unverified?: number;
 };
 type Client = { client_id: string; client_secret: string; redirect_uris: string[] };
 type Job = {
+  kind: Kind;
+  drive?: DriveConfig;
+  selection?: DriveItem[];
+  driveKey?: string;
+  driveApp?: string;
   state: string;
   verifier: string;
   client: Client;
@@ -52,7 +67,13 @@ type Media = {
   type?: string;
   mediaFile?: { baseUrl?: string; filename?: string; mimeType?: string };
 };
-export type GoogleOptions = { configPath?: string; fetcher?: typeof fetch; pollDelayMs?: number };
+export type GoogleOptions = {
+  configPath?: string;
+  fetcher?: typeof fetch;
+  pollDelayMs?: number;
+  driveKey?: string;
+  driveApp?: string;
+};
 export class GoogleImport {
   private job?: Job;
   private fetcher: typeof fetch;
@@ -73,9 +94,23 @@ export class GoogleImport {
       this.job && ["authorize", "connecting", "pick", "download"].includes(this.job.status.phase)
     );
   }
-  async start(port: number) {
+  async start(port: number, kind: Kind = "photos") {
     if (this.active())
       throw new ImportError("GOOGLE_BUSY", "Une importation Google est déjà en cours.", 409);
+    const driveKey = this.options.driveKey ?? process.env.GOOGLE_PICKER_API_KEY;
+    const driveApp = this.options.driveApp ?? process.env.GOOGLE_CLOUD_PROJECT_NUMBER;
+    if (
+      kind === "drive" &&
+      (!driveKey ||
+        !/^[A-Za-z0-9_-]{10,100}$/.test(driveKey) ||
+        !driveApp ||
+        !/^\d{5,20}$/.test(driveApp))
+    )
+      throw new ImportError(
+        "DRIVE_CONFIG",
+        "Configurer GOOGLE_PICKER_API_KEY et GOOGLE_CLOUD_PROJECT_NUMBER (voir docs/GOOGLE.md).",
+        422,
+      );
     const callback = `http://localhost:${port}/auth/google/callback`;
     let client: Client;
     try {
@@ -113,7 +148,7 @@ export class GoogleImport {
       client_id: client.client_id,
       redirect_uri: callback,
       response_type: "code",
-      scope: photosScope,
+      scope: kind === "drive" ? driveScope : photosScope,
       state,
       code_challenge: createHash("sha256").update(verifier).digest("base64url"),
       code_challenge_method: "S256",
@@ -121,6 +156,9 @@ export class GoogleImport {
       include_granted_scopes: "false",
     }).toString();
     const job: Job = {
+      kind,
+      driveKey,
+      driveApp,
       state,
       verifier,
       client,
@@ -170,7 +208,7 @@ export class GoogleImport {
       return true;
     }
     job.status.phase = "connecting";
-    job.status.message = "Préparation de Google Photos…";
+    job.status.message = "Préparation de Google…";
     job.task = this.run(job, code);
     return true;
   }
@@ -206,6 +244,70 @@ export class GoogleImport {
     }
     return r;
   }
+  pickerConfig(cap: unknown) {
+    const job = this.job;
+    if (
+      typeof cap !== "string" ||
+      cap.length > 128 ||
+      !job?.drive ||
+      job.status.phase !== "pick" ||
+      !equal(cap, job.drive.capability)
+    )
+      return null;
+    return job.drive;
+  }
+  selectDrive(cap: unknown, value: unknown) {
+    const job = this.job;
+    if (!job || !this.pickerConfig(cap) || job.selection !== undefined) return false;
+    try {
+      job.selection = parseDriveSelection(value);
+      delete job.drive;
+      delete job.status.pickerUrl;
+      job.status.phase = "download";
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  private async runDrive(job: Job, token: string) {
+    const s = job.status,
+      signal = job.controller.signal;
+    job.drive = { token, key: job.driveKey!, appId: job.driveApp!, capability: secret() };
+    s.phase = "pick";
+    s.message = "Ouvrez Google Drive, sélectionnez les fichiers et revenez ici.";
+    s.pickerUrl = new URL(
+      "/google/drive-picker?cap=" + encodeURIComponent(job.drive.capability),
+      job.callback,
+    ).href;
+    while (job.selection === undefined) {
+      if (Date.now() > job.deadline) throw Error();
+      await sleep(this.options.pollDelayMs ?? 250, undefined, { signal });
+    }
+    const items = job.selection;
+    s.selected = items.length;
+    s.verified = 0;
+    s.unverified = 0;
+    for (const item of items) {
+      if (signal.aborted) throw Error();
+      try {
+        const { result, verified } = await downloadDrive(
+          this.store,
+          (...args) => this.request(...args),
+          token,
+          item,
+          signal,
+        );
+        s.ids.push(result.photo.id);
+        if (result.duplicate) s.duplicates++;
+        if (verified) s.verified++;
+        else s.unverified++;
+      } catch {
+        s.failed++;
+      }
+    }
+    if (signal.aborted) throw Error();
+    s.message = `${s.ids.length} récupérée(s), ${s.verified} vérifiée(s) par empreinte Drive, ${s.unverified} sans empreinte Drive, ${s.failed} échec(s), ${s.duplicates} doublon(s).`;
+  }
   private async run(job: Job, code: string) {
     const s = job.status,
       signal = job.controller.signal;
@@ -232,10 +334,14 @@ export class GoogleImport {
       if (
         typeof auth.access_token !== "string" ||
         !auth.access_token ||
-        (auth.scope && auth.scope !== photosScope)
+        (auth.scope && auth.scope !== (job.kind === "drive" ? driveScope : photosScope))
       )
         throw Error();
       token = auth.access_token;
+      if (job.kind === "drive") {
+        await this.runDrive(job, token);
+        return;
+      }
       const headers = { Authorization: "Bearer " + token };
       const get = async <T>(path: string, method = "GET") =>
         (await (
@@ -350,6 +456,8 @@ export class GoogleImport {
           s.cleanupFailed = true;
           s.message += " Nettoyage de la session Google non confirmé.";
         }
+      delete job.drive;
+      delete job.selection;
       delete s.authUrl;
       delete s.pickerUrl;
       job.verifier = "";

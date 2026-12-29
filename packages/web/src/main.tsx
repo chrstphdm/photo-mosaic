@@ -156,7 +156,7 @@ function App() {
   const [status, setStatus] = useState(""),
     [busy, setBusy] = useState(false);
   const [analysis, setAnalysis] = useState<{ available: boolean; message: string }>();
-  const [googleOpen, setGoogleOpen] = useState(false);
+  const [googleOpen, setGoogleOpen] = useState<"photos" | "drive" | null>(null);
   const [inspect, setInspect] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [moveFrames, setMoveFrames] = useState(false),
@@ -683,19 +683,29 @@ function App() {
             </details>
           </div>
           <button
-            disabled={busy || googleOpen}
+            disabled={busy || !!googleOpen}
             onClick={() => {
               setBusy(true);
-              setGoogleOpen(true);
+              setGoogleOpen("photos");
             }}
           >
             Google Photos
           </button>
+          <button
+            disabled={busy || !!googleOpen}
+            onClick={() => {
+              setBusy(true);
+              setGoogleOpen("drive");
+            }}
+          >
+            Google Drive
+          </button>
           {googleOpen && (
             <GooglePanel
+              kind={googleOpen}
               token={token}
               onClose={() => {
-                setGoogleOpen(false);
+                setGoogleOpen(null);
                 setBusy(false);
               }}
               onComplete={async (ids, message) => {
@@ -715,7 +725,7 @@ function App() {
                 } catch (e) {
                   setStatus((e as Error).message);
                 } finally {
-                  setGoogleOpen(false);
+                  setGoogleOpen(null);
                   setBusy(false);
                 }
               }}
