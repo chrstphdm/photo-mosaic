@@ -1,6 +1,6 @@
 # Import local — incrément V1 (#2)
 
-Cet incrément est un backend testable en ligne de commande. Il ne contient pas encore d’interface graphique, de sauvegarde autonome ; la détection de visages est disponible avec le modèle vérifié.
+L'import peut être testé en ligne de commande indépendamment de l'atelier graphique. La détection de visages est disponible avec le modèle vérifié ; les projets autonomes restent à intégrer.
 
 ## Recette sur Chromebook / Linux
 
@@ -31,9 +31,9 @@ Attendu pour le jeu de recette de 12 JPEG : 12 importations OK, puis 12 doublons
 
 Sous Windows ou macOS, les mêmes commandes npm sont utilisables ; définir `PHOTO_MOSAIC_TOKEN` dans le terminal avec la syntaxe de son shell.
 
-## API (future interface dans le navigateur)
+## API locale
 
-Toutes les opérations sauf `GET /health` exigent l’en-tête `X-Photo-Mosaic-Token`. L’origine, lorsqu’elle existe, doit être identique à l’hôte local ; aucun CORS ouvert. Le serveur écoute exclusivement sur IPv4 loopback.
+Toutes les opérations sous `/api` exigent l’en-tête `X-Photo-Mosaic-Token`. L’origine, lorsqu’elle existe, doit être identique à l’hôte local ; aucun CORS ouvert. Le serveur écoute exclusivement sur IPv4 loopback.
 
 | Méthode | Route                       | Résultat                                                      |
 | ------- | --------------------------- | ------------------------------------------------------------- |
@@ -43,7 +43,7 @@ Toutes les opérations sauf `GET /health` exigent l’en-tête `X-Photo-Mosaic-T
 | GET     | `/api/photos/:id/thumbnail` | Miniature JPEG sRGB jusqu'à 480 px ; pas d'EXIF               |
 | DELETE  | `/api/photos/:id`           | Retrait de la copie temporaire (204)                          |
 
-Pour POST : contenu binaire `application/octet-stream`, longueur connue (automatique pour un Blob/File), nom encodé par `encodeURIComponent` dans `X-Photo-Mosaic-Filename`. L’interface enverra les fichiers sélectionnés un par un, jamais des chemins arbitraires. Les erreurs sont structurées par code et message français ; une seule opération de modification à la fois.
+Pour POST : contenu binaire `application/octet-stream`, longueur connue (automatique pour un Blob/File), nom encodé par `encodeURIComponent` dans `X-Photo-Mosaic-Filename`. L’interface envoie les fichiers sélectionnés un par un, jamais des chemins arbitraires. Les erreurs sont structurées par code et message français ; une seule opération de modification à la fois.
 
 ## Politique de qualité et de ressources
 

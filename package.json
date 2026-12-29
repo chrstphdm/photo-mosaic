@@ -17,12 +17,16 @@
     "format:check": "prettier --check .",
     "dev:server": "node packages/server/src/main.ts",
     "import:local": "node packages/server/src/cli.ts",
-    "setup:model": "node packages/server/src/setup-model.ts"
+    "setup:model": "node packages/server/src/setup-model.ts",
+    "build": "vite build packages/web",
+    "start": "node packages/server/src/main.ts",
+    "test:browser": "playwright test"
   },
   "devDependencies": {
     "@types/node": "24.10.1",
     "prettier": "3.10.3",
     "typescript": "7.1.2",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "@playwright/test": "1.66.1"
   }
 }

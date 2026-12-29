@@ -29,3 +29,5 @@ exports/
 benchmark-results/
 
 !tests/fixtures/synthetic-group.jpg
+
+.impeccable/
