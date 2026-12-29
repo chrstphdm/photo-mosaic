@@ -6,6 +6,7 @@ import { Readable } from "node:stream";
 import Fastify, { type FastifyInstance } from "fastify";
 import { ImportError, PhotoStore, type ImportLimits } from "./store.ts";
 import { importArchive, saveProject } from "./archive.ts";
+import { drivePage } from "./drive.ts";
 import { GoogleImport, type GoogleOptions } from "./google.ts";
 import type { Detector } from "./faces.ts";
 import { validateExport, renderExport, exportDimensions, exportWarnings } from "./render.ts";
@@ -41,6 +42,25 @@ export async function createLocalServer(
       return reply.code(403).send({ code: "INVALID_HOST", message: "Accès local uniquement." });
     if (req.headers.origin !== undefined && req.headers.origin !== `http://${host}`)
       return reply.code(403).send({ code: "INVALID_ORIGIN", message: "Origine non autorisée." });
+    if (host === `localhost:${port}`) {
+      if (
+        req.method === "GET" &&
+        (req.url.startsWith("/auth/google/callback?") ||
+          req.url.startsWith("/google/drive-picker?"))
+      )
+        return;
+      if (
+        req.method === "POST" &&
+        req.url === "/google/drive-selection" &&
+        req.headers.origin === `http://localhost:${port}` &&
+        req.headers["content-type"] === "application/json"
+      )
+        return;
+      if (req.method === "GET" && req.url === "/health") return;
+      return reply
+        .code(403)
+        .send({ code: "ISOLATED_ORIGIN", message: "Ouvrez l’atelier sur 127.0.0.1." });
+    }
     if (
       req.method === "GET" &&
       (req.url === "/health" ||
@@ -48,12 +68,7 @@ export async function createLocalServer(
           (req.url === "/" || /^\/assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(req.url))))
     )
       return;
-    if (
-      req.method === "GET" &&
-      host === `localhost:${port}` &&
-      req.url.startsWith("/auth/google/callback?")
-    )
-      return;
+
     const supplied = Buffer.from(
       typeof req.headers["x-photo-mosaic-token"] === "string"
         ? req.headers["x-photo-mosaic-token"]
@@ -186,9 +201,34 @@ export async function createLocalServer(
         );
     },
   );
-  app.post("/api/google/start", { bodyLimit: 1024 }, async () =>
-    google.start((app.server.address() as AddressInfo).port),
-  );
+  app.post("/api/google/start", { bodyLimit: 1024 }, async (req) => {
+    const kind = (req.body as { kind?: unknown } | null)?.kind ?? "photos";
+    if (kind !== "photos" && kind !== "drive")
+      throw new ImportError("INVALID_SOURCE", "Source inconnue.", 400);
+    return google.start((app.server.address() as AddressInfo).port, kind);
+  });
+  app.get<{ Querystring: { cap?: string } }>("/google/drive-picker", async (req, reply) => {
+    const config = google.pickerConfig(req.query.cap);
+    if (!config || !req.headers.host?.startsWith("localhost:")) return reply.code(403).send();
+    const page = drivePage(config);
+    return reply
+      .header(
+        "Content-Security-Policy",
+        `default-src 'none'; script-src 'nonce-${page.nonce}' https://apis.google.com https://*.gstatic.com; style-src 'unsafe-inline'; frame-src https://*.google.com https://*.googleusercontent.com; connect-src 'self' https://*.google.com https://*.googleapis.com https://*.gstatic.com; img-src https: data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
+      )
+      .header("X-Frame-Options", "DENY")
+      .header("Referrer-Policy", "strict-origin")
+      .type("text/html; charset=utf-8")
+      .send(page.html);
+  });
+  app.post("/google/drive-selection", { bodyLimit: 65536 }, async (req, reply) => {
+    if (
+      !req.headers.host?.startsWith("localhost:") ||
+      !google.selectDrive(req.headers["x-photo-mosaic-selection"], req.body)
+    )
+      return reply.code(403).send({ message: "Sélection invalide ou expirée." });
+    return { ok: true };
+  });
   app.get("/api/google/status", async () => google.status());
   app.post("/api/google/cancel", { bodyLimit: 1024 }, async () => google.cancel());
   app.get("/health", async () => ({ status: "ok" }));

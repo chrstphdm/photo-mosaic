@@ -139,3 +139,145 @@ test("Google rejects excess scope, invalid config and cancelled jobs without any
     expect(store.list()).toHaveLength(0);
   });
 });
+
+test("Drive selection is single-use, minimal scope, only explicit files, rejects folder/checksum mismatch", async () => {
+  await fixture(async (store, configPath) => {
+    const { driveScope } = await import("../packages/server/src/drive.ts");
+    const image = await sharp({
+      create: { width: 50, height: 35, channels: 3, background: "#ad8030" },
+    })
+      .png()
+      .toBuffer();
+    const sha = createHash("sha256").update(image).digest("hex");
+    const requests: string[] = [];
+    const fetcher: typeof fetch = async (input, init) => {
+      const url = new URL(String(input));
+      requests.push(url.href);
+      if (url.hostname === "oauth2.googleapis.com")
+        return Response.json({ access_token: "drive-token", scope: driveScope });
+      expect(url.hostname).toBe("www.googleapis.com");
+      expect(url.pathname).toMatch(/^\/drive\/v3\/files\/(good|bad|folder|nocheck)$/);
+      const id = url.pathname.split("/").pop()!;
+      expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer drive-token");
+      if (id === "good")
+        expect((init?.headers as Record<string, string>)["X-Goog-Drive-Resource-Keys"]).toBe(
+          "good/resource",
+        );
+      if (url.searchParams.get("alt") === "media") return new Response(new Uint8Array(image));
+      return Response.json({
+        id,
+        name: id + ".png",
+        mimeType: id === "folder" ? "application/vnd.google-apps.folder" : "image/png",
+        size: String(image.length),
+        capabilities: { canDownload: true },
+        ...(id === "nocheck" ? {} : { sha256Checksum: id === "bad" ? "0".repeat(64) : sha }),
+      });
+    };
+    const g = new GoogleImport(store, {
+      configPath,
+      fetcher,
+      driveKey: "synthetic-key-123",
+      driveApp: "1234567",
+      pollDelayMs: 1,
+    });
+    const start = await g.start(8765, "drive");
+    const u = new URL(start.authUrl!);
+    expect(u.searchParams.get("scope")).toBe(driveScope);
+    expect(g.callback(u.searchParams.get("state")!, "code", false)).toBe(true);
+    for (let i = 0; i < 100 && !g.status().pickerUrl; i++)
+      await new Promise((r) => setTimeout(r, 5));
+    const pick = new URL(g.status().pickerUrl!);
+    expect(pick.origin).toBe("http://localhost:8765");
+    const cap = pick.searchParams.get("cap");
+    expect(g.pickerConfig("wrong")).toBeNull();
+    expect(g.pickerConfig(cap)?.token).toBe("drive-token");
+    expect(g.selectDrive(cap, { docs: [{ id: "bad/id" }] })).toBe(false);
+    expect(g.selectDrive(cap, { docs: [{ id: "good" }, { id: "good" }] })).toBe(false);
+    expect(
+      g.selectDrive(cap, {
+        docs: [
+          { id: "good", resourceKey: "resource" },
+          { id: "bad" },
+          { id: "folder" },
+          { id: "nocheck" },
+        ],
+      }),
+    ).toBe(true);
+    expect(g.pickerConfig(cap)).toBeNull();
+    expect(g.selectDrive(cap, { docs: [] })).toBe(false);
+    const result = await wait(g);
+    expect(result).toMatchObject({
+      phase: "done",
+      selected: 4,
+      failed: 2,
+      verified: 1,
+      unverified: 1,
+      duplicates: 1,
+    });
+    expect(store.list()).toHaveLength(1);
+    expect(await readFile(store.sourcePath(result.ids[0]))).toEqual(image);
+    expect(requests.some((r) => r.includes("folder?alt"))).toBe(false);
+    expect(result.pickerUrl).toBeUndefined();
+    expect(JSON.stringify(result)).not.toContain("drive-token");
+  });
+});
+
+test("localhost Picker origin cannot obtain atelier token or submit cross-origin selections", async () => {
+  const { createLocalServer } = await import("../packages/server/src/http.ts");
+  const { app, token } = await createLocalServer({
+    limits: { minFreeBytes: 0 },
+    webRoot: "packages/web/dist",
+  });
+  try {
+    await app.listen({ host: "127.0.0.1", port: 0 });
+    const port = (app.server.address() as import("node:net").AddressInfo).port;
+    const host = "localhost:" + port;
+    const root = await app.inject({ method: "GET", url: "/", headers: { host } });
+    expect(root.statusCode).toBe(403);
+    expect(root.body).not.toContain(token);
+    expect(
+      (
+        await app.inject({
+          method: "GET",
+          url: "/api/photos",
+          headers: { host, "X-Photo-Mosaic-Token": token },
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: "/google/drive-selection",
+          headers: { host, origin: "https://evil.invalid", "content-type": "application/json" },
+          payload: { docs: [] },
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await app.inject({
+          method: "GET",
+          url: "/google/drive-picker?cap=wrong",
+          headers: { host },
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: "/api/google/start",
+          headers: {
+            host: "127.0.0.1:" + port,
+            "X-Photo-Mosaic-Token": token,
+            "content-type": "application/json",
+          },
+          payload: { kind: "invalid" },
+        })
+      ).statusCode,
+    ).toBe(400);
+  } finally {
+    await app.close();
+  }
+});

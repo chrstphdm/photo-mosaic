@@ -14,6 +14,8 @@ export default defineConfig({
     env: {
       PHOTO_MOSAIC_PORT: "18766",
       PHOTO_MOSAIC_OAUTH_CONFIG: "tests/fixtures/nonexistent-oauth.json",
+      GOOGLE_PICKER_API_KEY: "",
+      GOOGLE_CLOUD_PROJECT_NUMBER: "",
     },
     reuseExistingServer: false,
     timeout: 30_000,
