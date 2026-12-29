@@ -1,0 +1,9 @@
+# Archives et projets locaux — #7
+
+**Archive ZIP** : sélecteur de fichiers, import des images statiques reconnues, dossiers imbriqués acceptés, fichiers non photographiques ignorés. Les chemins sont vérifiés, jamais utilisés pour extraire vers le disque ; les entrées sont stockées dans un dossier temporaire privé sous des noms générés. Décompression bornée (500 entrées, 250:1, limite individuelle et limite de session), déclaration de taille et CRC contrôlés, refus des liens, fichiers spéciaux, archives chiffrées et noms dupliqués. Le batch d'import est transactionnel : suppression des nouvelles entrées si erreur, sans toucher aux imports antérieurs.
+
+**Sauvegarder le projet** crée un ZIP d'extension `.pmosaic`, version 1 : `manifest.json`, scène, liste des sources (y compris les images exclues) et empreintes SHA-256, octets intacts dans `sources/`. Aucun identifiant OAuth, token, chemin absolu ou secret n'est inclus. À l'ouverture le manifeste et chaque empreinte sont contrôlés, la scène est validée et les identifiants de photos remappés vers la session. Le projet peut être transféré et ouvert hors ligne ; les visages sont réanalysés si le modèle est présent. La composition active est remplacée, les imports précédents ne sont pas effacés. Cette V1 conserve la scène active et les originaux, pas l'historique undo/redo.
+
+Le répertoire de travail doit disposer de place pour les copies temporaires, et la sauvegarde utilise un fichier temporaire privé supprimé après téléchargement. Le navigateur garde le téléchargement en mémoire ; limite de session 512 Mio par défaut, 100 sources par projet. Les archives volumineuses nécessitent une recette sur le Chromebook.
+
+Dans le dialogue Exporter, « Mes profils enregistrés » crée jusqu'à 12 profils nommés sur l'appareil (stockage navigateur local, aucun secret). Ils sont réutilisables après fermeture ; ils ne sont pas intégrés à l'archive de projet.

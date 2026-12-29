@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { createWriteStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import { chmod, mkdir, mkdtemp, open, readFile, rm, stat, statfs } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -157,8 +157,47 @@ export class PhotoStore {
 
   async import(name: string, input: Readable, declaredBytes?: number): Promise<ImportResult> {
     this.checkAvailable();
-    checkedName(name);
     this.busy = true;
+    try {
+      return await this.importOne(name, input, declaredBytes);
+    } finally {
+      this.busy = false;
+    }
+  }
+  async importBatch(
+    items: { name: string; path: string; bytes: number; sha256?: string }[],
+  ): Promise<ImportResult[]> {
+    this.checkAvailable();
+    this.busy = true;
+    const added: string[] = [],
+      results: ImportResult[] = [];
+    try {
+      for (const item of items) {
+        const result = await this.importOne(item.name, createReadStream(item.path), item.bytes);
+        if (!result.duplicate) added.push(result.photo.id);
+        if (item.sha256 && result.photo.sha256 !== item.sha256)
+          throw new ImportError("HASH_MISMATCH", "Empreinte de source incorrecte.", 422);
+        results.push(result);
+      }
+      return results;
+    } catch (e) {
+      for (const id of added) {
+        const entry = this.entry(id);
+        await rm(join(this.root, id), { recursive: true, force: true });
+        this.entries.delete(id);
+        this.usedBytes -= entry.diskBytes;
+      }
+      throw e;
+    } finally {
+      this.busy = false;
+    }
+  }
+  private async importOne(
+    name: string,
+    input: Readable,
+    declaredBytes?: number,
+  ): Promise<ImportResult> {
+    checkedName(name);
     const id = randomUUID();
     const dir = join(this.root, id);
     const original = join(dir, "original");
@@ -294,11 +333,7 @@ export class PhotoStore {
         throw new ImportError("DISK_LIMIT", "Espace disque insuffisant.", 507);
       throw error;
     } finally {
-      try {
-        if (!committed) await rm(dir, { recursive: true, force: true });
-      } finally {
-        this.busy = false;
-      }
+      if (!committed) await rm(dir, { recursive: true, force: true });
     }
   }
 

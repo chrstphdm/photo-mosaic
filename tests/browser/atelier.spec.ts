@@ -58,7 +58,7 @@ test("import, select, prioritize, diagnose and undo in the integrated atelier", 
   await page.getByRole("button", { name: "Afficher les photos" }).click();
   await page.getByRole("button", { name: "Exporter", exact: true }).click();
   const exporter = page.getByRole("dialog", { name: "Exporter la mosaïque" });
-  await exporter.getByLabel("Profil").selectOption("screen");
+  await exporter.getByRole("combobox", { name: "Profil", exact: true }).selectOption("screen");
   await exporter.getByLabel("PNG").check();
   await expect(exporter.getByText("Points à vérifier")).toBeVisible();
   await expect(exporter.getByRole("button", { name: "Générer les fichiers" })).toBeDisabled();
@@ -92,6 +92,19 @@ test("import, select, prioritize, diagnose and undo in the integrated atelier", 
     "true",
   );
   await page.screenshot({ path: ".impeccable/review/free-desktop.png" });
+  await page.getByText("Projet", { exact: true }).click();
+  const projectDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Sauvegarder le projet" }).click();
+  const project = await projectDownload;
+  expect(project.suggestedFilename()).toBe("mosaic.pmosaic");
+  const projectBytes = await readFile((await project.path())!);
+  await page.getByLabel("Texte sous les photos").fill("Autre texte");
+  await page
+    .locator('input[accept=".pmosaic,.zip"]')
+    .setInputFiles({ name: "mosaic.pmosaic", mimeType: "application/zip", buffer: projectBytes });
+  await expect(page.locator(".status")).toContainText("Projet ouvert");
+  await expect(page.getByLabel("Texte sous les photos")).toHaveValue("Souvenirs");
+  await page.getByText("Projet", { exact: true }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator(".canvas-wrap")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
