@@ -31,6 +31,11 @@ jobs:
           ONNXRUNTIME_NODE_INSTALL: skip
       - run: npm run setup:model
       - run: npm run check
+      - run: npm run build
+      - if: matrix.os == 'ubuntu-latest'
+        run: npx playwright install --with-deps chromium
+      - if: matrix.os == 'ubuntu-latest'
+        run: npm run test:browser
 
   conventions:
     name: Conventional Commits

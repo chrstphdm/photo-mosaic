@@ -1,0 +1,70 @@
+import { expect, test } from "@playwright/test";
+import sharp from "sharp";
+import { readFile } from "node:fs/promises";
+test("import, select, prioritize, diagnose and undo in the integrated atelier", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Composez votre mosaïque" })).toBeVisible();
+  const group = await readFile("tests/fixtures/synthetic-group.jpg");
+  const second = await sharp({
+    create: { width: 640, height: 480, channels: 3, background: "#bc7441" },
+  })
+    .png()
+    .toBuffer();
+  const third = await sharp({
+    create: { width: 480, height: 640, channels: 3, background: "#244a71" },
+  })
+    .png()
+    .toBuffer();
+  await page
+    .locator("input[type=file]")
+    .first()
+    .setInputFiles([
+      { name: "Groupe.jpg", mimeType: "image/jpeg", buffer: group },
+      { name: "Paysage.png", mimeType: "image/png", buffer: second },
+      { name: "Portrait.png", mimeType: "image/png", buffer: third },
+    ]);
+  await expect(page.getByText("3 / 3 incluses")).toBeVisible();
+  await expect(page.locator(".canvas-wrap canvas")).toBeVisible();
+  await expect(page.locator(".status")).toContainText("3 ajoutée(s)");
+  await page.getByRole("button", { name: "Dominante Groupe.jpg" }).click();
+  await expect(page.getByRole("button", { name: "Dominante Groupe.jpg" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByRole("button", { name: "Disposition pondérée" }).click();
+  await expect(page.getByRole("button", { name: "Pondérée", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByRole("button", { name: "Inspecter les zones" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("dialog")).toContainText("4 visage(s) détecté(s)");
+  await page.getByRole("button", { name: "Fermer l’inspection" }).click();
+  await page.getByRole("button", { name: "Tourner" }).click();
+  await page.getByRole("checkbox", { name: "Verrouiller le cadrage" }).check();
+  await expect(page.getByRole("button", { name: "Tourner" })).toBeDisabled();
+  await page.getByRole("button", { name: "Annuler" }).click();
+  await expect(page.getByRole("button", { name: "Tourner" })).toBeEnabled();
+  await page.getByRole("checkbox", { name: "Inclure Portrait.png" }).uncheck();
+  await expect(page.getByText("2 / 3 incluses")).toBeVisible();
+  await page.getByRole("button", { name: "Annuler" }).click();
+  await expect(page.getByText("3 / 3 incluses")).toBeVisible();
+  await page.getByRole("button", { name: "Replier les photos" }).click();
+  await expect(page.locator(".canvas-wrap")).toBeVisible();
+  await page.getByRole("button", { name: "Afficher les photos" }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".canvas-wrap")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+  await page.getByRole("button", { name: "Afficher les réglages" }).click();
+  await expect(page.locator("#panel-right")).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Composition" })).toBeVisible();
+  await page.getByLabel("Importance").selectOption("4");
+  await expect(page.locator(".priority-badge")).toHaveText("4");
+  await page.getByRole("button", { name: "Replier les réglages" }).click();
+  await expect(page.locator("#toggle-right")).toBeFocused();
+  expect(errors).toEqual([]);
+});

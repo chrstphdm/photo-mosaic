@@ -1,5 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { AddressInfo } from "node:net";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { Readable } from "node:stream";
 import Fastify, { type FastifyInstance } from "fastify";
 import { ImportError, PhotoStore, type ImportLimits } from "./store.ts";
@@ -8,7 +10,12 @@ import type { Detector } from "./faces.ts";
 export type LocalServer = { app: FastifyInstance; store: PhotoStore; token: string };
 
 export async function createLocalServer(
-  options: { tempParent?: string; limits?: Partial<ImportLimits>; detector?: Detector } = {},
+  options: {
+    tempParent?: string;
+    limits?: Partial<ImportLimits>;
+    detector?: Detector;
+    webRoot?: string;
+  } = {},
 ): Promise<LocalServer> {
   const store = await PhotoStore.create(options);
   const token = randomBytes(32).toString("hex");
@@ -29,7 +36,13 @@ export async function createLocalServer(
       return reply.code(403).send({ code: "INVALID_HOST", message: "Accès local uniquement." });
     if (req.headers.origin !== undefined && req.headers.origin !== `http://${host}`)
       return reply.code(403).send({ code: "INVALID_ORIGIN", message: "Origine non autorisée." });
-    if (req.url === "/health" && req.method === "GET") return;
+    if (
+      req.method === "GET" &&
+      (req.url === "/health" ||
+        (options.webRoot &&
+          (req.url === "/" || /^\/assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(req.url))))
+    )
+      return;
     const supplied = Buffer.from(
       typeof req.headers["x-photo-mosaic-token"] === "string"
         ? req.headers["x-photo-mosaic-token"]
@@ -78,6 +91,47 @@ export async function createLocalServer(
       .send({ code: "IMPORT_FAILED", message: "Erreur locale lors de l'opération." });
   });
 
+  if (options.webRoot) {
+    const webRoot = options.webRoot;
+    app.get("/", async (_req, reply) => {
+      reply.header(
+        "Content-Security-Policy",
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      );
+      reply
+        .header("X-Frame-Options", "DENY")
+        .header("Cross-Origin-Resource-Policy", "same-origin")
+        .header("Referrer-Policy", "no-referrer");
+      try {
+        const html = await readFile(join(webRoot, "index.html"), "utf8");
+        return reply
+          .type("text/html; charset=utf-8")
+          .send(
+            html.replace(
+              'name="photo-mosaic-token" content=""',
+              'name="photo-mosaic-token" content="' + token + '"',
+            ),
+          );
+      } catch {
+        return reply
+          .code(503)
+          .type("text/plain")
+          .send("Atelier non compilé. Exécutez npm run build.");
+      }
+    });
+    app.get<{ Params: { file: string } }>("/assets/:file", async (req, reply) => {
+      const file = req.params.file;
+      if (!/^[A-Za-z0-9_-]+\.(js|css)$/.test(file)) return reply.code(404).send();
+      try {
+        return reply
+          .header("Cross-Origin-Resource-Policy", "same-origin")
+          .type(file.endsWith(".js") ? "application/javascript" : "text/css")
+          .send(await readFile(join(webRoot, "assets", file)));
+      } catch {
+        return reply.code(404).send();
+      }
+    });
+  }
   app.get("/health", async () => ({ status: "ok" }));
   app.get("/api/analysis", async () => store.analysisStatus());
   app.get("/api/photos", async () => ({ photos: store.list() }));

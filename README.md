@@ -2,7 +2,7 @@
 
 Atelier local de composition photographique : réunir plusieurs images, préserver les originaux et créer des exports adaptés à l’impression, à l’écran et au partage.
 
-**Statut : V1 en développement.** Le moteur géométrique TypeScript, l’import local et le détecteur facial YuNet CPU sont disponibles ; l’atelier graphique n’est pas encore utilisable.
+**Statut : V1 en développement.** Le moteur géométrique, l’import local, le détecteur facial YuNet CPU et l’atelier graphique interactif sont disponibles. Les exports de production, les projets et les connecteurs Google restent à intégrer.
 
 ## Principes
 
@@ -19,9 +19,17 @@ Node.js 24 et npm :
 ONNXRUNTIME_NODE_INSTALL=skip npm ci
 npm run setup:model
 npm run check
+npm run build
+npm start
 ```
 
-Les tests vérifient huit dispositions, les priorités individuelles, la protection géométrique des zones, ainsi que l’import, les huit orientations EXIF et le serveur local. Le test YuNet réel est exécuté quand le modèle vérifié est installé. L’éditeur et les exports seront intégrés dans les issues suivantes.
+Ouvrir **http://127.0.0.1:8765** dans son navigateur. L'application fonctionne sur la boucle locale, sans compte utilisateur. Les photos importées restent dans une session temporaire.
+
+Sous Windows, définir `ONNXRUNTIME_NODE_INSTALL=skip` dans le terminal PowerShell via `$env:ONNXRUNTIME_NODE_INSTALL = 'skip'` avant `npm ci`.
+
+Pour les tests navigateur : `npx playwright install chromium`, puis `npm run test:browser`.
+
+Les tests vérifient huit dispositions, les priorités individuelles, la protection géométrique des zones, ainsi que l’import, les huit orientations EXIF et le serveur local. Le test YuNet réel est exécuté quand le modèle vérifié est installé. Le test navigateur couvre l'import, les priorités, le changement de composition, l'inspection, le cadrage et la disposition responsive. Voir [l'atelier](docs/ATELIER.md).
 
 Voir [la protection des visages](docs/FACE-PROTECTION.md) et les [avis de licence](THIRD-PARTY-NOTICES.md).
 
