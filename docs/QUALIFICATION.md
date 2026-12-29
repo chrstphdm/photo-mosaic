@@ -59,4 +59,10 @@ Linux x64, Node 24.24.0, 9 CPU logiques disponibles, 9 967 Mio de RAM vus par No
 | Exports valides                           |        6/6 |        6/6 |
 | Projet autonome et SHA-256 restaurés      |        Oui |        Oui |
 
-Durée totale 54,62 s ; CPU processus 113,45 s ; pic RSS Node 740 Mio. Les motifs synthétiques sont plus faciles à compresser que des photographies réelles et ne permettent pas d'évaluer la couverture faciale générale. Les deux tests Google sont des tests de protocole simulé ; aucun compte privé n'a été utilisé. Audit npm production et complet : zéro vulnérabilité connue au moment du test (ce n'est pas une garantie d'absence de vulnérabilité).
+Durée totale 54,62 s ; CPU processus 113,45 s ; pic RSS Node 740 Mio. Les motifs synthétiques sont plus faciles à compresser que des photographies réelles et ne permettent pas d'évaluer la couverture faciale générale. Les tests Google couvrent le protocole et le parcours HTTP intégré avec réponses simulées ; aucun compte privé n'a été utilisé. Audit npm production et complet : zéro vulnérabilité connue au moment du test (ce n'est pas une garantie d'absence de vulnérabilité).
+
+## CI multiplateforme et contrôle du dépôt public
+
+La qualification synthétique complète a réussi dans [GitHub Actions, run 52495195934](https://github.com/chrstphdm/photo-mosaic/actions/runs/52495195934). Les deux jeux 12/30 sources, les exports, les projets et l'intégrité SHA-256 sont validés sur Linux x64 (27,93 s, 746 Mio RSS), Windows x64 (34,67 s, 413 Mio) et macOS ARM64 (38,04 s, 585 Mio). Le matériel et les systèmes diffèrent : ce ne sont ni des mesures comparables à matériel identique, ni les mesures du Chromebook.
+
+`npm run check:public` examine les fichiers suivis par Git, refuse les formats susceptibles de contenir des photos privées/projets, les configurations OAuth et les motifs usuels de secrets. L'unique fixture binaire autorisée est la photo de groupe synthétique dont le SHA-256 est épinglé dans le script. Ajouter une autre fixture binaire nécessite une revue et une autorisation explicite dans le script. Les résultats d'un scan par motifs ne garantissent pas l'absence de toute information privée.
