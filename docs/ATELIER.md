@@ -9,6 +9,6 @@ Voir les commandes de démarrage dans le README. Les fichiers ou dossiers s'ajou
 - Activer les diagnostics et inspecter la photo entière : cadre de coupe en bleu, visage conservé en vert, visage coupé en rouge, marge de protection en pointillé. Une absence de détection ne prouve pas l'absence de visage.
 - La fiche de composition signale les anomalies et les états d'analyse ; le mode aperçu masque les repères sans modifier la scène.
 
-Le mode automatique et les exceptions manuelles utilisent le même moteur de scène. La toile travaille avec les miniatures ; elle n'est pas un moteur d'export. Le futur export devra utiliser les originaux et la scène exacte (#5). La sauvegarde des projets, l'édition libre et les connecteurs Google ne font pas partie de cet incrément.
+Le mode automatique et les exceptions manuelles utilisent le même moteur de scène. La toile travaille avec les miniatures ; elle n'est pas un moteur d'export. L’export #5 utilise les originaux et la scène canonique ; voir [les exports](EXPORTS.md). La sauvegarde des projets, l'édition libre et les connecteurs Google ne font pas partie de cet incrément.
 
 Les tests intégrés utilisent des fixtures synthétiques. Le test Playwright vérifie les interactions dans Chromium, y compris à une largeur de 390 px, en complément des tests unitaires. La recette utilisateur sur les 12 et 30 photos et les performances réelles sur Chromebook restent à effectuer (#10).

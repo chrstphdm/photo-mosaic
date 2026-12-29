@@ -6,6 +6,7 @@ import { Readable } from "node:stream";
 import Fastify, { type FastifyInstance } from "fastify";
 import { ImportError, PhotoStore, type ImportLimits } from "./store.ts";
 import type { Detector } from "./faces.ts";
+import { validateExport, renderExport, exportDimensions, exportWarnings } from "./render.ts";
 
 export type LocalServer = { app: FastifyInstance; store: PhotoStore; token: string };
 
@@ -52,7 +53,15 @@ export async function createLocalServer(
       return reply.code(401).send({ code: "UNAUTHORIZED", message: "Session non autorisée." });
     // Browser File/Blob uploads have a known byte length. Reject unbounded bodies
     // and JSON/multipart before Fastify attempts to buffer them.
-    if (req.method === "POST") {
+    if (req.method === "POST" && ["/api/export", "/api/export/preview"].includes(req.url)) {
+      if (
+        req.headers["content-type"] !== "application/json" ||
+        Number(req.headers["content-length"] ?? 0) > 65536
+      )
+        return reply
+          .code(415)
+          .send({ code: "INVALID_EXPORT", message: "Requête JSON d’export invalide." });
+    } else if (req.method === "POST") {
       if (req.headers["content-type"] !== "application/octet-stream")
         return reply
           .code(415)
@@ -159,6 +168,26 @@ export async function createLocalServer(
   app.delete<{ Params: { id: string } }>("/api/photos/:id", async (req, reply) => {
     await store.remove(req.params.id);
     return reply.code(204).send();
+  });
+  app.post("/api/export/preview", { bodyLimit: 65536 }, async (req) => {
+    const photos = store.list(),
+      params = validateExport(req.body, photos);
+    const [w, h] = exportDimensions(params);
+    return { w, h, warnings: exportWarnings(params, photos) };
+  });
+  app.post("/api/export", { bodyLimit: 65536 }, async (req, reply) => {
+    return await store.withSources(async (sources) => {
+      const params = validateExport(req.body, sources),
+        result = await renderExport(params, sources);
+      const ext = params.format === "jpeg" ? "jpg" : params.format;
+      return reply
+        .header("Content-Disposition", `attachment; filename="mosaic.${ext}"`)
+        .header("X-Export-Width", result.w)
+        .header("X-Export-Height", result.h)
+        .header("X-Export-Quality", result.quality)
+        .type(params.format === "pdf" ? "application/pdf" : `image/${params.format}`)
+        .send(result.data);
+    });
   });
   app.addHook("onClose", async () => {
     try {

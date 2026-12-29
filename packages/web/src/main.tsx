@@ -15,6 +15,7 @@ import {
 } from "@photo-mosaic/core";
 import { renderMosaic, type Images } from "./canvas.ts";
 import "./style.css";
+import { ExportPanel } from "./export-panel.tsx";
 
 const token =
   document.querySelector<HTMLMetaElement>('meta[name="photo-mosaic-token"]')?.content ?? "";
@@ -144,6 +145,7 @@ function App() {
     [busy, setBusy] = useState(false);
   const [analysis, setAnalysis] = useState<{ available: boolean; message: string }>();
   const [inspect, setInspect] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null),
     folderInput = useRef<HTMLInputElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null),
@@ -442,6 +444,13 @@ function App() {
           </button>
           <button className="primary" disabled={busy} onClick={() => fileInput.current?.click()}>
             <Icon name="plus" /> Ajouter
+          </button>
+          <button
+            className="primary"
+            disabled={busy || !scene.ids.length}
+            onClick={() => setExportOpen(true)}
+          >
+            Exporter
           </button>
         </div>
       </header>
@@ -897,6 +906,9 @@ function App() {
           </div>
         </aside>
       </div>
+      {exportOpen && (
+        <ExportPanel scene={scene} token={token} onClose={() => setExportOpen(false)} />
+      )}
       <dialog ref={dialog} aria-labelledby="inspection-title" onClose={() => setInspect(false)}>
         <form method="dialog" className="dialog-head">
           <h2 id="inspection-title">Inspection du cadrage</h2>

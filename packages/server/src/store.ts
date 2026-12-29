@@ -302,6 +302,18 @@ export class PhotoStore {
     }
   }
 
+  async withSources<T>(
+    run: (sources: (ImportedPhoto & { file: string })[]) => Promise<T>,
+  ): Promise<T> {
+    this.checkAvailable();
+    this.busy = true;
+    try {
+      return await run(this.list().map((photo) => ({ ...photo, file: this.sourcePath(photo.id) })));
+    } finally {
+      this.busy = false;
+    }
+  }
+
   async remove(id: string) {
     this.checkAvailable();
     this.busy = true;
