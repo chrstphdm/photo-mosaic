@@ -6,7 +6,7 @@ import { Readable } from "node:stream";
 import Fastify, { type FastifyInstance } from "fastify";
 import { ImportError, PhotoStore, type ImportLimits } from "./store.ts";
 import type { Detector } from "./faces.ts";
-import { validateExport, renderExport } from "./render.ts";
+import { validateExport, renderExport, exportDimensions, exportWarnings } from "./render.ts";
 
 export type LocalServer = { app: FastifyInstance; store: PhotoStore; token: string };
 
@@ -53,7 +53,7 @@ export async function createLocalServer(
       return reply.code(401).send({ code: "UNAUTHORIZED", message: "Session non autorisée." });
     // Browser File/Blob uploads have a known byte length. Reject unbounded bodies
     // and JSON/multipart before Fastify attempts to buffer them.
-    if (req.method === "POST" && req.url === "/api/export") {
+    if (req.method === "POST" && ["/api/export", "/api/export/preview"].includes(req.url)) {
       if (
         req.headers["content-type"] !== "application/json" ||
         Number(req.headers["content-length"] ?? 0) > 65536
@@ -168,6 +168,12 @@ export async function createLocalServer(
   app.delete<{ Params: { id: string } }>("/api/photos/:id", async (req, reply) => {
     await store.remove(req.params.id);
     return reply.code(204).send();
+  });
+  app.post("/api/export/preview", { bodyLimit: 65536 }, async (req) => {
+    const photos = store.list(),
+      params = validateExport(req.body, photos);
+    const [w, h] = exportDimensions(params);
+    return { w, h, warnings: exportWarnings(params, photos) };
   });
   app.post("/api/export", { bodyLimit: 65536 }, async (req, reply) => {
     return await store.withSources(async (sources) => {

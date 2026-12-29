@@ -153,6 +153,12 @@ export function exportWarnings(r: ExportRequest, photos: Photo[]) {
     margins: pp.reduce((s, p) => s + p.marginCut, 0),
     unverified: pp.filter((p) => p.analysis !== "ready").length,
     upscaled: pp.filter((p) => p.draw.w > p.iw + 0.5 || p.draw.h > p.ih + 0.5).length,
+    maxUpscale: Math.max(
+      0,
+      ...pp
+        .filter((p) => p.draw.w > p.iw + 0.5 || p.draw.h > p.ih + 0.5)
+        .map((p) => Math.max(p.draw.w / p.iw, p.draw.h / p.ih)),
+    ),
   };
 }
 export async function renderMaster(s: Scene, sources: Source[], w: number, h: number) {

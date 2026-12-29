@@ -803,3 +803,14 @@ dialog::backdrop {
   color: var(--blue);
   font-weight: 650;
 }
+
+.export-warning {
+  background: var(--warning-bg, #fff4db);
+  color: var(--warning, #8d4a08);
+  padding: 10px;
+  border-radius: 5px;
+}
+.export-warning ul {
+  margin: 6px 0;
+  padding-left: 20px;
+}

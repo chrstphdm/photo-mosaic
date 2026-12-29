@@ -55,12 +55,10 @@ type Result = { url: string; name: string; bytes: number; dimensions: string; qu
 export function ExportPanel({
   scene,
   token,
-  warning,
   onClose,
 }: {
   scene: Scene;
   token: string;
-  warning: string;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null),
@@ -78,6 +76,50 @@ export function ExportPanel({
     [busy, setBusy] = useState(false),
     [status, setStatus] = useState(""),
     [results, setResults] = useState<Result[]>([]);
+  type Preflight = {
+    w: number;
+    h: number;
+    warnings: {
+      faces: number;
+      margins: number;
+      unverified: number;
+      upscaled: number;
+      maxUpscale: number;
+    };
+  };
+  const [checked, setChecked] = useState<{ key: string; data: Preflight } | null>(null),
+    [preError, setPreError] = useState("");
+  const preKey = JSON.stringify({ scene, profile, selected, settings });
+  const preflight = checked?.key === preKey ? checked.data : null;
+  const needsConsent = !!preflight && Object.values(preflight.warnings).some((n) => n > 0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setAccept(false);
+    setPreError("");
+    if (!selected.length) return () => controller.abort();
+    void fetch("/api/export/preview", {
+      method: "POST",
+      headers: { "X-Photo-Mosaic-Token": token, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        scene,
+        profile,
+        format: selected[0],
+        ...settings,
+        budget: settings.budget || null,
+        acceptWarnings: false,
+      }),
+      signal: controller.signal,
+    })
+      .then(async (r) => {
+        const data = await r.json();
+        if (!r.ok) throw Error(data.message ?? "Contrôle impossible");
+        if (!controller.signal.aborted) setChecked({ key: preKey, data });
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setPreError(e.message);
+      });
+    return () => controller.abort();
+  }, [preKey, token]);
   const selectProfile = (id: Profile) => {
     setProfile(id);
     setSettings({ ...presets[id] });
@@ -89,7 +131,7 @@ export function ExportPanel({
     return () => urls.current.forEach(URL.revokeObjectURL);
   }, []);
   const submit = async () => {
-    if (!selected.length || busy) return;
+    if (!selected.length || busy || !preflight || (needsConsent && !accept)) return;
     setBusy(true);
     setStatus("");
     setResults([]);
@@ -188,8 +230,10 @@ export function ExportPanel({
             </div>
           </div>
           <p className="subtle">
-            {f.label} · {scene.ids.length} photo(s). Les fichiers sont générés depuis les originaux,
-            sans repères de diagnostic.
+            {f.label} · {scene.ids.length} photo(s)
+            {preflight ? ` · ${preflight.w} × ${preflight.h} px` : ""} · {settings.density} ppp
+            {settings.budget ? ` · max. ${(settings.budget / 1e6).toFixed(2)} Mo` : ""}. Les
+            fichiers sont générés depuis les originaux, sans repères de diagnostic.
           </p>
           <details>
             <summary>Dimensions et compression</summary>
@@ -251,17 +295,50 @@ export function ExportPanel({
               </label>
             </div>
           </details>
-          <p className="subtle">
-            {warning}. Le serveur contrôle aussi la résolution effective pour chaque export.
-          </p>
-          <label className="checkbox">
-            <input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} />{" "}
-            Autoriser les avertissements de cadrage, d’analyse ou d’agrandissement si nécessaires.
-          </label>
+          {preError ? (
+            <p className="alert" role="alert">
+              {preError}
+            </p>
+          ) : !preflight ? (
+            <p className="subtle">Contrôle de la composition…</p>
+          ) : needsConsent ? (
+            <div className="export-warning">
+              <strong>Points à vérifier</strong>
+              <ul>
+                {!!preflight.warnings.faces && (
+                  <li>{preflight.warnings.faces} visage(s) rogné(s)</li>
+                )}
+                {!!preflight.warnings.margins && (
+                  <li>{preflight.warnings.margins} marge(s) rognée(s)</li>
+                )}
+                {!!preflight.warnings.unverified && (
+                  <li>{preflight.warnings.unverified} photo(s) non analysée(s)</li>
+                )}
+                {!!preflight.warnings.upscaled && (
+                  <li>
+                    {preflight.warnings.upscaled} photo(s) agrandie(s), jusqu’à ×
+                    {preflight.warnings.maxUpscale.toFixed(2)}
+                  </li>
+                )}
+              </ul>
+              <label className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={accept}
+                  onChange={(e) => setAccept(e.target.checked)}
+                />{" "}
+                Autoriser les avertissements affichés pour cet export.
+              </label>
+            </div>
+          ) : (
+            <p className="subtle">
+              Aucun problème de cadrage détecté ni agrandissement nécessaire.
+            </p>
+          )}
         </fieldset>
         <button
           className="primary"
-          disabled={busy || !selected.length}
+          disabled={busy || !selected.length || !preflight || (needsConsent && !accept)}
           onClick={() => void submit()}
         >
           {busy ? "Génération en cours…" : "Générer les fichiers"}

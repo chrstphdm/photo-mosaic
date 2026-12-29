@@ -50,6 +50,17 @@ test("exports five formats from preserved source, retains colour profile and exa
         body: JSON.stringify(body),
       });
     expect((await post(input, "invalid")).status).toBe(401);
+    const preview = await fetch(endpoint + "/preview", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-photo-mosaic-token": token },
+      body: JSON.stringify(input),
+    });
+    expect(await preview.json()).toMatchObject({
+      w: 800,
+      h: 566,
+      warnings: { unverified: 1, upscaled: 0, maxUpscale: 0 },
+    });
+
     expect((await post({ ...input, acceptWarnings: false })).status).toBe(409);
     expect(
       (await post({ ...input, scene: { ...input.scene, ids: [photo.id, photo.id] } })).status,

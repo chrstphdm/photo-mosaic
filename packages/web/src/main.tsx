@@ -907,12 +907,7 @@ function App() {
         </aside>
       </div>
       {exportOpen && (
-        <ExportPanel
-          scene={scene}
-          token={token}
-          warning={warningText}
-          onClose={() => setExportOpen(false)}
-        />
+        <ExportPanel scene={scene} token={token} onClose={() => setExportOpen(false)} />
       )}
       <dialog ref={dialog} aria-labelledby="inspection-title" onClose={() => setInspect(false)}>
         <form method="dialog" className="dialog-head">
