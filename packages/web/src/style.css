@@ -861,3 +861,21 @@ dialog::backdrop {
   display: grid;
   gap: 7px;
 }
+.google-panel {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+.google-panel p {
+  margin: 0;
+}
+.google-panel .button-link {
+  display: block;
+  font-weight: 600;
+  padding: 8px;
+  text-decoration: underline;
+}
