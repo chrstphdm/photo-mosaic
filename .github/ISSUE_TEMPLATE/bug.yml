@@ -1,0 +1,19 @@
+name: Anomalie
+description: Signaler un problème reproductible sans donnée privée
+body:
+  - type: textarea
+    id: steps
+    attributes:
+      label: Étapes de reproduction
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Résultat attendu / observé
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Système, Node et version de Photo Mosaic

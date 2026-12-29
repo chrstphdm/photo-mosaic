@@ -1,0 +1,21 @@
+name: Fonctionnalité
+description: Décrire un résultat testable
+title: "V1 · "
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: Besoin
+      description: Quel résultat doit être possible ?
+    validations:
+      required: true
+  - type: textarea
+    id: checks
+    attributes:
+      label: Critères de validation
+    validations:
+      required: true
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Contraintes et dépendances
