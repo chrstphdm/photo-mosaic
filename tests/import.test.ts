@@ -1,5 +1,15 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  readlink,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -157,6 +167,48 @@ describe("import and temporary storage", () => {
       });
       expect(store.list()).toEqual([]);
       expect(await readdir(store.root)).toEqual([]);
+    } finally {
+      await store.close();
+    }
+  });
+
+  it("does not keep file descriptors on repeated preflight rejection or open missing sources before validation", async () => {
+    const store = await PhotoStore.create({ tempParent: root, limits: { minFreeBytes: 0 } });
+    const data = await source();
+    const path = join(root, "source.jpg");
+    await writeFile(path, data);
+    // Only Linux exposes this portable-to-Crostini test of the actual open descriptors.
+    const count = async () => {
+      if (process.platform !== "linux") return 0;
+      const links = await Promise.all(
+        (await readdir("/proc/self/fd")).map((fd) =>
+          readlink("/proc/self/fd/" + fd).catch(() => ""),
+        ),
+      );
+      return links.filter((link) => link === path).length;
+    };
+    try {
+      const before = await count();
+      for (let i = 0; i < 20; i++) {
+        await expect(
+          store.importBatch([{ name: "x".repeat(256), path, bytes: data.length }]),
+        ).rejects.toMatchObject({ code: "INVALID_NAME" });
+      }
+      await expect(
+        store.importBatch([{ name: "", path: join(root, "missing"), bytes: 1 }]),
+      ).rejects.toMatchObject({ code: "INVALID_NAME" });
+      await expect(store.importFile("missing.jpg", join(root, "missing"), 1)).rejects.toMatchObject(
+        {
+          code: "ENOENT",
+        },
+      );
+      // Allow pending asynchronous open/close operations to settle before the descriptor check.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(await count()).toBe(before);
+      const imported = await store.importFile("source.jpg", path, data.length);
+      expect(imported.photo.sha256).toBe(digest(data));
+      expect(await readFile(store.sourcePath(imported.photo.id))).toEqual(data);
+      expect(await count()).toBe(before);
     } finally {
       await store.close();
     }

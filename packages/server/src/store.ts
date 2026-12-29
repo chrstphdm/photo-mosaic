@@ -93,6 +93,22 @@ function decoderError(format: string) {
     : new ImportError("INVALID_IMAGE", "Image illisible, trop grande ou endommagée.", 422);
 }
 
+// Defer opening the descriptor until the import pipeline actually consumes it.
+// Preflight checks (name, count, disk, busy session) may reject before any reads.
+function fileInput(path: string) {
+  return Readable.from(
+    (async function* () {
+      const file = createReadStream(path);
+      try {
+        yield* file;
+      } finally {
+        file.destroy();
+      }
+    })(),
+    { objectMode: false },
+  );
+}
+
 export class PhotoStore {
   readonly limits: ImportLimits;
   readonly root: string;
@@ -164,6 +180,9 @@ export class PhotoStore {
       this.busy = false;
     }
   }
+  async importFile(name: string, path: string, declaredBytes?: number): Promise<ImportResult> {
+    return this.import(name, fileInput(path), declaredBytes);
+  }
   async importBatch(
     items: { name: string; path: string; bytes: number; sha256?: string }[],
   ): Promise<ImportResult[]> {
@@ -173,7 +192,7 @@ export class PhotoStore {
       results: ImportResult[] = [];
     try {
       for (const item of items) {
-        const result = await this.importOne(item.name, createReadStream(item.path), item.bytes);
+        const result = await this.importOne(item.name, fileInput(item.path), item.bytes);
         if (!result.duplicate) added.push(result.photo.id);
         if (item.sha256 && result.photo.sha256 !== item.sha256)
           throw new ImportError("HASH_MISMATCH", "Empreinte de source incorrecte.", 422);

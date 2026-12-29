@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
+import { createWriteStream } from "node:fs";
 import { mkdtemp, rm, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable, Transform } from "node:stream";
@@ -129,7 +129,7 @@ export async function downloadDrive(
       if (!rawMatches && !(swapped && oriented)) throw Error("Drive image dimensions mismatch");
     }
     if (signal.aborted) throw Error();
-    const result = await store.import(meta.name, createReadStream(file), size);
+    const result = await store.importFile(meta.name, file, size);
     return { result, verified: Boolean(meta.sha256Checksum || meta.md5Checksum) };
   } finally {
     await rm(dir, { recursive: true, force: true });
