@@ -156,7 +156,7 @@ test("Drive selection is single-use, minimal scope, only explicit files, rejects
       if (url.hostname === "oauth2.googleapis.com")
         return Response.json({ access_token: "drive-token", scope: driveScope });
       expect(url.hostname).toBe("www.googleapis.com");
-      expect(url.pathname).toMatch(/^\/drive\/v3\/files\/(good|bad|folder|nocheck)$/);
+      expect(url.pathname).toMatch(/^\/drive\/v3\/files\/(good|bad|folder|nocheck|wrongsize)$/);
       const id = url.pathname.split("/").pop()!;
       expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer drive-token");
       if (id === "good")
@@ -170,6 +170,7 @@ test("Drive selection is single-use, minimal scope, only explicit files, rejects
         mimeType: id === "folder" ? "application/vnd.google-apps.folder" : "image/png",
         size: String(image.length),
         capabilities: { canDownload: true },
+        imageMediaMetadata: { width: id === "wrongsize" ? 51 : 50, height: 35, rotation: 0 },
         ...(id === "nocheck" ? {} : { sha256Checksum: id === "bad" ? "0".repeat(64) : sha }),
       });
     };
@@ -200,6 +201,7 @@ test("Drive selection is single-use, minimal scope, only explicit files, rejects
           { id: "bad" },
           { id: "folder" },
           { id: "nocheck" },
+          { id: "wrongsize" },
         ],
       }),
     ).toBe(true);
@@ -208,8 +210,8 @@ test("Drive selection is single-use, minimal scope, only explicit files, rejects
     const result = await wait(g);
     expect(result).toMatchObject({
       phase: "done",
-      selected: 4,
-      failed: 2,
+      selected: 5,
+      failed: 3,
       verified: 1,
       unverified: 1,
       duplicates: 1,

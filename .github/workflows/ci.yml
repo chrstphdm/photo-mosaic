@@ -31,7 +31,10 @@ jobs:
           ONNXRUNTIME_NODE_INSTALL: skip
       - run: npm run setup:model
       - run: npm run check
+      - run: npm run check:public
       - run: npm run build
+      - run: npm run qualify
+      - run: npm audit --audit-level=high
       - if: matrix.os == 'ubuntu-latest'
         run: npx playwright install --with-deps chromium
       - if: matrix.os == 'ubuntu-latest'

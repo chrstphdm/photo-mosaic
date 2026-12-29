@@ -4,6 +4,7 @@ import { mkdtemp, rm, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import sharp from "sharp";
 import type { PhotoStore } from "./store.ts";
 
 export const driveScope = "https://www.googleapis.com/auth/drive.file";
@@ -46,7 +47,7 @@ export async function downloadDrive(
   const meta = (await (
     await request(
       base +
-        "?supportsAllDrives=true&fields=id,name,mimeType,size,sha256Checksum,md5Checksum,capabilities(canDownload),trashed",
+        "?supportsAllDrives=true&fields=id,name,mimeType,size,sha256Checksum,md5Checksum,capabilities(canDownload),trashed,imageMediaMetadata(width,height,rotation)",
       { headers },
       signal,
     )
@@ -59,6 +60,7 @@ export async function downloadDrive(
     md5Checksum?: string;
     capabilities?: { canDownload?: boolean };
     trashed?: boolean;
+    imageMediaMetadata?: { width?: number; height?: number; rotation?: number };
   };
   if (
     meta.id !== item.id ||
@@ -118,6 +120,14 @@ export async function downloadDrive(
       (meta.md5Checksum && md5Digest !== meta.md5Checksum.toLowerCase())
     )
       throw Error();
+    const dims = meta.imageMediaMetadata;
+    if (dims?.width && dims.height) {
+      const decoded = await sharp(file, { limitInputPixels: store.limits.maxPixels }).metadata();
+      const rawMatches = decoded.width === dims.width && decoded.height === dims.height;
+      const swapped = decoded.width === dims.height && decoded.height === dims.width;
+      const oriented = (decoded.orientation ?? 1) >= 5 || Math.abs(dims.rotation ?? 0) % 2 === 1;
+      if (!rawMatches && !(swapped && oriented)) throw Error("Drive image dimensions mismatch");
+    }
     if (signal.aborted) throw Error();
     const result = await store.import(meta.name, createReadStream(file), size);
     return { result, verified: Boolean(meta.sha256Checksum || meta.md5Checksum) };

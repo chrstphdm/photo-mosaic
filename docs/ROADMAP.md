@@ -4,6 +4,8 @@ Les benchmarks de faisabilité ont confirmé le potentiel de Sharp, YuNet CPU, d
 
 ## V1 — Statique
 
+État du 29 décembre 2026 : socle et import local fusionnés, autres fonctionnalités implémentées sur des PR empilées, branche intégrée de qualification `test/10-v1-qualification`. Les critères de publication stable sont décrits dans [la recette V1](QUALIFICATION.md), notamment les mesures sur le Chromebook et le test réel des autorisations Google. La validation synthétique ne vaut pas release.
+
 - #1 : socle et huit compositions automatiques.
 - #2 : import local, orientation et cache.
 - #3 : protection faciale locale, diagnostics.
