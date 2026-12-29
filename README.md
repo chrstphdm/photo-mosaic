@@ -23,6 +23,8 @@ npm run build
 npm start
 ```
 
+Sur Chromebook/Linux : après compilation, `npm run desktop:install` prépare un lanceur utilisateur ; voir [installation Chromebook](docs/INSTALL-CHROMEBOOK.md). La recette réelle reste à faire.
+
 Ouvrir **http://127.0.0.1:8765** dans son navigateur. L'application fonctionne sur la boucle locale, sans compte utilisateur. Les photos importées restent dans une session temporaire.
 
 Sous Windows, définir `ONNXRUNTIME_NODE_INSTALL=skip` dans le terminal PowerShell via `$env:ONNXRUNTIME_NODE_INSTALL = 'skip'` avant `npm ci`.
