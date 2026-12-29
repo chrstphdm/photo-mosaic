@@ -2,7 +2,7 @@
 
 Atelier local de composition photographique : réunir plusieurs images, préserver les originaux et créer des exports adaptés à l’impression, à l’écran et au partage.
 
-**Statut : V1 en développement.** Le moteur géométrique, l’import local, le détecteur facial YuNet CPU et l’atelier graphique interactif sont disponibles. Les exports de production, les projets et les connecteurs Google restent à intégrer.
+**Statut : V1 en développement.** Le moteur géométrique, l’import local, le détecteur facial YuNet CPU et l’atelier graphique interactif sont disponibles. Les exports statiques sont disponibles ; les projets autonomes et les connecteurs Google restent à intégrer.
 
 ## Principes
 
@@ -29,7 +29,7 @@ Sous Windows, définir `ONNXRUNTIME_NODE_INSTALL=skip` dans le terminal PowerShe
 
 Pour les tests navigateur : `npx playwright install chromium`, puis `npm run test:browser`.
 
-Les tests vérifient huit dispositions, les priorités individuelles, la protection géométrique des zones, ainsi que l’import, les huit orientations EXIF et le serveur local. Le test YuNet réel est exécuté quand le modèle vérifié est installé. Le test navigateur couvre l'import, les priorités, le changement de composition, l'inspection, le cadrage et la disposition responsive. Voir [l'atelier](docs/ATELIER.md).
+Les tests vérifient huit dispositions, les priorités individuelles, la protection géométrique des zones, ainsi que l’import, les huit orientations EXIF et le serveur local. Le test YuNet réel est exécuté quand le modèle vérifié est installé. Le test navigateur couvre l'import, les priorités, le changement de composition, l'inspection, le cadrage et la disposition responsive. Voir [l'atelier](docs/ATELIER.md) et [les exports statiques](docs/EXPORTS.md).
 
 Voir [la protection des visages](docs/FACE-PROTECTION.md) et les [avis de licence](THIRD-PARTY-NOTICES.md).
 

@@ -766,3 +766,40 @@ dialog::backdrop {
 .sidebar {
   scroll-margin-top: 85px;
 }
+.export-dialog {
+  width: min(94vw, 620px);
+  max-height: 90vh;
+}
+.export-settings {
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.export-formats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+.export-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+}
+.export-grid input[type="number"] {
+  width: 100%;
+}
+.export-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+}
+.export-result a {
+  color: var(--blue);
+  font-weight: 650;
+}

@@ -7,6 +7,7 @@
     "@photo-mosaic/core": "1.0.0-alpha.1",
     "fastify": "5.12.10",
     "onnxruntime-node": "1.31.1",
+    "pdf-lib": "1.17.1",
     "sharp": "0.35.6"
   }
 }

@@ -56,6 +56,20 @@ test("import, select, prioritize, diagnose and undo in the integrated atelier", 
   await page.getByRole("button", { name: "Replier les photos" }).click();
   await expect(page.locator(".canvas-wrap")).toBeVisible();
   await page.getByRole("button", { name: "Afficher les photos" }).click();
+  await page.getByRole("button", { name: "Exporter", exact: true }).click();
+  const exporter = page.getByRole("dialog", { name: "Exporter la mosaïque" });
+  await exporter.getByLabel("Profil").selectOption("screen");
+  await exporter.getByLabel("PNG").check();
+  await exporter.getByLabel("Autoriser les avertissements").check();
+  await exporter.getByRole("button", { name: "Générer les fichiers" }).click();
+  await expect(exporter.getByRole("status")).toContainText("2/2 fichier(s) prêt(s)", {
+    timeout: 30000,
+  });
+  expect(await exporter.getByRole("link", { name: "Télécharger" }).count()).toBe(2);
+  const download = page.waitForEvent("download");
+  await exporter.getByRole("link", { name: "Télécharger" }).last().click();
+  expect((await download).suggestedFilename()).toBe("mosaic-screen.png");
+  await exporter.getByRole("button", { name: "Fermer" }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator(".canvas-wrap")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
