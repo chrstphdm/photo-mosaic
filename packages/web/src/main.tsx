@@ -23,6 +23,7 @@ import {
 } from "@photo-mosaic/core";
 import { renderMosaic, type Images } from "./canvas.ts";
 import "./style.css";
+import { GooglePanel } from "./google-panel.tsx";
 import { ExportPanel } from "./export-panel.tsx";
 
 const token =
@@ -155,6 +156,7 @@ function App() {
   const [status, setStatus] = useState(""),
     [busy, setBusy] = useState(false);
   const [analysis, setAnalysis] = useState<{ available: boolean; message: string }>();
+  const [googleOpen, setGoogleOpen] = useState(false);
   const [inspect, setInspect] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [moveFrames, setMoveFrames] = useState(false),
@@ -680,6 +682,45 @@ function App() {
               </div>
             </details>
           </div>
+          <button
+            disabled={busy || googleOpen}
+            onClick={() => {
+              setBusy(true);
+              setGoogleOpen(true);
+            }}
+          >
+            Google Photos
+          </button>
+          {googleOpen && (
+            <GooglePanel
+              token={token}
+              onClose={() => {
+                setGoogleOpen(false);
+                setBusy(false);
+              }}
+              onComplete={async (ids, message) => {
+                try {
+                  const all = await api<{ photos: LocalPhoto[] }>("/api/photos");
+                  setPhotos(all.photos);
+                  await Promise.all(all.photos.map(refreshImage));
+                  if (ids.length) {
+                    commit({
+                      ...scene,
+                      ids: [...new Set([...scene.ids, ...ids])],
+                      freeCells: undefined,
+                    });
+                    setSelected(ids[0]);
+                  }
+                  setStatus(message);
+                } catch (e) {
+                  setStatus((e as Error).message);
+                } finally {
+                  setGoogleOpen(false);
+                  setBusy(false);
+                }
+              }}
+            />
+          )}
           <div className="gallery">
             {photos.map((p) => (
               <article

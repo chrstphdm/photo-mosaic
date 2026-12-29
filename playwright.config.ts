@@ -11,7 +11,10 @@ export default defineConfig({
   webServer: {
     command: "npm start",
     url: "http://127.0.0.1:18766/health",
-    env: { PHOTO_MOSAIC_PORT: "18766" },
+    env: {
+      PHOTO_MOSAIC_PORT: "18766",
+      PHOTO_MOSAIC_OAUTH_CONFIG: "tests/fixtures/nonexistent-oauth.json",
+    },
     reuseExistingServer: false,
     timeout: 30_000,
   },

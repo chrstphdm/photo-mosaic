@@ -117,3 +117,14 @@ test("import, select, prioritize, diagnose and undo in the integrated atelier", 
   await expect(page.locator("#toggle-right")).toBeFocused();
   expect(errors).toEqual([]);
 });
+
+test("Google Photos without a configured OAuth client has an actionable local failure", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Google Photos", exact: true }).click();
+  const panel = page.getByRole("region", { name: "Importer Google Photos" });
+  await expect(panel.getByRole("status")).toContainText("Configurer un client OAuth Web Google");
+  await panel.getByRole("button", { name: "Fermer" }).click();
+  await expect(page.getByRole("button", { name: "Google Photos", exact: true })).toBeEnabled();
+});

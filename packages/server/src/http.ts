@@ -6,6 +6,7 @@ import { Readable } from "node:stream";
 import Fastify, { type FastifyInstance } from "fastify";
 import { ImportError, PhotoStore, type ImportLimits } from "./store.ts";
 import { importArchive, saveProject } from "./archive.ts";
+import { GoogleImport, type GoogleOptions } from "./google.ts";
 import type { Detector } from "./faces.ts";
 import { validateExport, renderExport, exportDimensions, exportWarnings } from "./render.ts";
 
@@ -17,9 +18,11 @@ export async function createLocalServer(
     limits?: Partial<ImportLimits>;
     detector?: Detector;
     webRoot?: string;
+    google?: GoogleOptions;
   } = {},
 ): Promise<LocalServer> {
   const store = await PhotoStore.create(options);
+  const google = new GoogleImport(store, options.google);
   const token = randomBytes(32).toString("hex");
   const tokenBuffer = Buffer.from(token);
   const app = Fastify({
@@ -45,6 +48,12 @@ export async function createLocalServer(
           (req.url === "/" || /^\/assets\/[A-Za-z0-9_-]+\.(js|css)$/.test(req.url))))
     )
       return;
+    if (
+      req.method === "GET" &&
+      host === `localhost:${port}` &&
+      req.url.startsWith("/auth/google/callback?")
+    )
+      return;
     const supplied = Buffer.from(
       typeof req.headers["x-photo-mosaic-token"] === "string"
         ? req.headers["x-photo-mosaic-token"]
@@ -56,7 +65,13 @@ export async function createLocalServer(
     // and JSON/multipart before Fastify attempts to buffer them.
     if (
       req.method === "POST" &&
-      ["/api/export", "/api/export/preview", "/api/projects/save"].includes(req.url)
+      [
+        "/api/export",
+        "/api/export/preview",
+        "/api/projects/save",
+        "/api/google/start",
+        "/api/google/cancel",
+      ].includes(req.url)
     ) {
       if (
         req.headers["content-type"] !== "application/json" ||
@@ -152,6 +167,30 @@ export async function createLocalServer(
       }
     });
   }
+  app.get<{ Querystring: { state?: string; code?: string; error?: string } }>(
+    "/auth/google/callback",
+    async (req, reply) => {
+      const { state, code, error } = req.query;
+      const ok =
+        typeof state === "string" &&
+        google.callback(state, typeof code === "string" ? code : "", typeof error === "string");
+      return reply
+        .code(ok ? 200 : 400)
+        .header("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+        .header("Referrer-Policy", "no-referrer")
+        .type("text/plain; charset=utf-8")
+        .send(
+          ok
+            ? "Réponse Google reçue. Revenez dans l’atelier Photo Mosaic."
+            : "Réponse OAuth invalide ou expirée.",
+        );
+    },
+  );
+  app.post("/api/google/start", { bodyLimit: 1024 }, async () =>
+    google.start((app.server.address() as AddressInfo).port),
+  );
+  app.get("/api/google/status", async () => google.status());
+  app.post("/api/google/cancel", { bodyLimit: 1024 }, async () => google.cancel());
   app.get("/health", async () => ({ status: "ok" }));
   app.get("/api/analysis", async () => store.analysisStatus());
   app.get("/api/photos", async () => ({ photos: store.list() }));
@@ -227,6 +266,7 @@ export async function createLocalServer(
   });
   app.addHook("onClose", async () => {
     try {
+      await google.close();
       await store.close();
     } finally {
       await options.detector?.close?.();
