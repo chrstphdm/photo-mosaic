@@ -14,7 +14,7 @@ const approvedFixtures = new Map([
 const mediaExtension =
   /\.(?:avif|gif|heic|heif|jpe?g|png|tiff?|webp|bmp|ico|dng|raw|mp4|mov|webm|pdf|zip|pmosaic|onnx)$/i;
 const localConfig =
-  /(?:^|\/)(?:\.env(?:\..*)?|client[_-]secret[^/]*\.json|oauth[-_]client[^/]*\.json|credentials[^/]*\.json|[^/]*\.(?:key|pem|p12|pfx))$/i;
+  /(?:^|\/)(?:\.env(?:\..*)?|client[_-]secret[^/]*\.json|oauth[-_]client[^/]*\.json|credentials[^/]*\.json|launcher\.json|[^/]*\.(?:key|pem|p12|pfx))$/i;
 const checks: { name: string; pattern: RegExp }[] = [
   { name: "Google API key", pattern: /AIza[0-9A-Za-z_-]{35}/ },
   { name: "Google OAuth client secret", pattern: /GOCSPX-[0-9A-Za-z_-]{15,}/ },

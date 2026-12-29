@@ -6,6 +6,7 @@ test("rejects accidentally tracked private media, project archives and credentia
     "vite/.env.local",
     "client_secret_123.json",
     "oauth-client.json",
+    "launcher.json",
     "secret/credentials.json",
     "project.pmosaic",
     "models/yunet.onnx",

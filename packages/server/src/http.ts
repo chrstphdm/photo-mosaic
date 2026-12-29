@@ -231,7 +231,9 @@ export async function createLocalServer(
   });
   app.get("/api/google/status", async () => google.status());
   app.post("/api/google/cancel", { bodyLimit: 1024 }, async () => google.cancel());
-  app.get("/health", async () => ({ status: "ok" }));
+  app.get("/health", async (_req, reply) =>
+    reply.header("X-Photo-Mosaic", "1").send({ status: "ok" }),
+  );
   app.get("/api/analysis", async () => store.analysisStatus());
   app.get("/api/photos", async () => ({ photos: store.list() }));
   app.post("/api/photos", async (req, reply) => {

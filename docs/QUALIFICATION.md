@@ -30,6 +30,7 @@ Ne pas publier les images ni les sorties détaillées contenant des données pri
 
 ## Recette réelle — à réaliser avant publication
 
+- [ ] Installer le lanceur Chromebook via la procédure dédiée ; vérifier apparition dans le menu Linux, ouverture de Chrome, relance sans terminal et accès Google avec le compte de l'utilisateur.
 - [ ] Confirmer interface à 12 et 30 photos ; sélection unique, disposition justifiée/pondérée/collections de dominantes, cadrage manuel, visualisation de zones rognées, couleur de fond, réorganisation et annulation.
 - [ ] Vérifier visuellement toutes les photos de groupe (faux négatifs possibles), inspecter les alertes, tester détection désactivée et retour intégral.
 - [ ] Exports A4 à 300 ppp, résolution/ICC, qualité visuelle JPEG, PNG/TIFF, PDF imprimable, WebP écran, JPEG e-mail et avertissement de budget impossible.

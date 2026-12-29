@@ -22,7 +22,9 @@
     "start": "node packages/server/src/main.ts",
     "test:browser": "playwright test",
     "qualify": "node scripts/qualify-v1.ts",
-    "check:public": "node scripts/check-public-content.ts"
+    "check:public": "node scripts/check-public-content.ts",
+    "desktop:install": "node scripts/desktop.ts install",
+    "desktop:launch": "node scripts/desktop.ts launch"
   },
   "devDependencies": {
     "@types/node": "24.10.1",
