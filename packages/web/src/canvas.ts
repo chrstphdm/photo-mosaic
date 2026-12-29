@@ -1,4 +1,12 @@
-import { plans, type Photo, type Scene, type Layout, type Rect } from "@photo-mosaic/core";
+import {
+  plans,
+  contentHeight,
+  captionSize,
+  type Photo,
+  type Scene,
+  type Layout,
+  type Rect,
+} from "@photo-mosaic/core";
 
 export type Images = Record<string, HTMLImageElement>;
 
@@ -14,12 +22,19 @@ export function renderMosaic(
   const w = canvas.width,
     h = canvas.height;
   const pp = plans(w, h, photos, scene, options.layout);
-  ctx.fillStyle = scene.bg;
-  ctx.fillRect(0, 0, w, h);
+  ctx.clearRect(0, 0, w, h);
+  if (!scene.transparent) {
+    ctx.fillStyle = scene.bg;
+    ctx.fillRect(0, 0, w, h);
+  }
   for (const p of pp) {
     const c = p.c,
       d = p.draw,
       img = images[c.id];
+    if (scene.border?.width) {
+      ctx.fillStyle = scene.border.color;
+      ctx.fillRect(p.frame.x, p.frame.y, p.frame.w, p.frame.h);
+    }
     ctx.save();
     ctx.beginPath();
     ctx.rect(c.x, c.y, c.w, c.h);
@@ -69,7 +84,19 @@ export function renderMosaic(
     if (options.selected === c.id) {
       ctx.strokeStyle = "#19475e";
       ctx.lineWidth = Math.max(2, w / 300);
-      ctx.strokeRect(c.x, c.y, c.w, c.h);
+      ctx.strokeRect(p.frame.x, p.frame.y, p.frame.w, p.frame.h);
     }
+  }
+  if (scene.caption?.text) {
+    ctx.fillStyle = scene.caption.color;
+    ctx.font = `${captionSize(w, h, scene.caption.text)}px sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText(
+      scene.caption.text,
+      w / 2,
+      contentHeight(h, scene) + (h - contentHeight(h, scene)) * 0.67,
+      w * 0.98,
+    );
   }
 }

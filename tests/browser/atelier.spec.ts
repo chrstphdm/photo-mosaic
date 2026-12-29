@@ -72,6 +72,26 @@ test("import, select, prioritize, diagnose and undo in the integrated atelier", 
   await exporter.getByRole("link", { name: "Télécharger" }).last().click();
   expect((await download).suggestedFilename()).toBe("mosaic-screen.png");
   await exporter.getByRole("button", { name: "Fermer" }).click();
+  await page.getByText("Disposition libre", { exact: true }).click();
+  await page.getByRole("button", { name: "Personnaliser les cadres" }).click();
+  await expect(
+    page.getByRole("button", { name: "Revenir à la disposition automatique" }),
+  ).toBeVisible();
+  await expect(page.locator(".fit-caption")).toContainText("Déplacer les cadres");
+  await page.screenshot({ path: ".impeccable/review/free-active.png" });
+  await page.getByLabel("Échanger avec").selectOption({ label: "Portrait.png" });
+  await page.getByRole("button", { name: "Revenir à la disposition automatique" }).click();
+  await page.getByRole("button", { name: "Proposer un format automatique" }).click();
+  await expect(page.locator(".scene-summary")).toContainText("Personnalisé");
+  await page.getByText("Cadres, texte et transparence", { exact: true }).click();
+  await page.getByLabel("Texte sous les photos").fill("Souvenirs");
+  await page.getByLabel("Fond transparent").check();
+  await page.getByRole("button", { name: "Classer par qualité" }).click();
+  await expect(page.getByRole("button", { name: "Ordre conseillé" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.screenshot({ path: ".impeccable/review/free-desktop.png" });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator(".canvas-wrap")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);

@@ -3,6 +3,14 @@ import { createRoot } from "react-dom/client";
 import {
   initialScene,
   formats,
+  formatSpec,
+  contentHeight,
+  freezeCells,
+  editCell,
+  swapCells,
+  rankLayouts,
+  validFreeCells,
+  type Rect,
   variants,
   plans,
   defaultAdjustment,
@@ -116,13 +124,16 @@ function Preview({
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    if (ref.current) renderMosaic(ref.current, photos, scene, images, { layout: variant });
+    if (ref.current)
+      renderMosaic(ref.current, photos, { ...scene, freeCells: undefined }, images, {
+        layout: variant,
+      });
   }, [photos, scene, images, variant]);
   return (
     <canvas
       ref={ref}
       width={156}
-      height={Math.round(156 / formats[scene.format].ratio)}
+      height={Math.round(156 / formatSpec(scene).ratio)}
       aria-hidden="true"
     />
   );
@@ -146,6 +157,20 @@ function App() {
   const [analysis, setAnalysis] = useState<{ available: boolean; message: string }>();
   const [inspect, setInspect] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [moveFrames, setMoveFrames] = useState(false),
+    [ranked, setRanked] = useState(false);
+  const frameDrag = useRef<{
+    id: string;
+    startX: number;
+    startY: number;
+    original: Rect;
+    scene: Scene;
+    latest: Scene;
+  } | null>(null);
+  const zoneStart = useRef<{ x: number; y: number } | null>(null);
+  const [zoneMode, setZoneMode] = useState(false);
+  const [zoneDraft, setZoneDraft] = useState<Rect | null>(null);
+  const [zoneFields, setZoneFields] = useState({ x: 10, y: 10, w: 20, h: 20 });
   const fileInput = useRef<HTMLInputElement>(null),
     folderInput = useRef<HTMLInputElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null),
@@ -163,12 +188,15 @@ function App() {
     latest: Scene;
     changed: boolean;
   } | null>(null);
-  const commit = (next: Scene) =>
+  const commit = (next: Scene) => {
+    if (next.freeCells && !validFreeCells(next.ids, next.freeCells))
+      next = { ...next, freeCells: undefined };
     setHistory((h) =>
       JSON.stringify(next) === JSON.stringify(h.now)
         ? h
         : { past: [...h.past.slice(-49), h.now], now: next, future: [] },
     );
+  };
   const undo = () =>
     setHistory((h) =>
       h.past.length
@@ -192,7 +220,7 @@ function App() {
     });
   const photo = photos.find((p) => p.id === selected),
     adj = selected ? (scene.adjustments[selected] ?? defaultAdjustment) : defaultAdjustment;
-  const ratio = formats[scene.format].ratio,
+  const ratio = formatSpec(scene).ratio,
     w = 1000,
     h = Math.round(w / ratio);
   const pp = useMemo(() => plans(w, h, photos, scene), [h, photos, scene]);
@@ -326,7 +354,11 @@ function App() {
       if (imported.length) {
         setHistory((h) => ({
           past: [...h.past, h.now],
-          now: { ...h.now, ids: [...h.now.ids, ...imported.map((p) => p.id)] },
+          now: {
+            ...h.now,
+            freeCells: undefined,
+            ids: [...h.now.ids, ...imported.map((p) => p.id)],
+          },
           future: [],
         }));
         setSelected(imported[0].id);
@@ -352,10 +384,26 @@ function App() {
   const begin = (e: PointerEvent<HTMLCanvasElement>) => {
     const xy = point(e),
       p = pp.find(
-        (p) => xy.x >= p.c.x && xy.x <= p.c.x + p.c.w && xy.y >= p.c.y && xy.y <= p.c.y + p.c.h,
+        (p) =>
+          xy.x >= p.frame.x &&
+          xy.x <= p.frame.x + p.frame.w &&
+          xy.y >= p.frame.y &&
+          xy.y <= p.frame.y + p.frame.h,
       );
     if (!p || clean) return;
     setSelected(p.c.id);
+    if (moveFrames && scene.freeCells?.[p.c.id]) {
+      frameDrag.current = {
+        id: p.c.id,
+        startX: xy.x,
+        startY: xy.y,
+        original: scene.freeCells[p.c.id],
+        scene: history.now,
+        latest: history.now,
+      };
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
     const a = scene.adjustments[p.c.id] ?? defaultAdjustment;
     if (a.locked) return;
     const b = e.currentTarget.getBoundingClientRect(),
@@ -374,6 +422,18 @@ function App() {
     e.currentTarget.setPointerCapture(e.pointerId);
   };
   const move = (e: PointerEvent<HTMLCanvasElement>) => {
+    const fd = frameDrag.current;
+    if (fd) {
+      const xy = point(e);
+      fd.latest = editCell(fd.scene, fd.id, {
+        x: fd.original.x + (xy.x - fd.startX) / w,
+        y: fd.original.y + (xy.y - fd.startY) / contentHeight(h, fd.scene),
+      });
+      setDraft(fd.latest);
+      if (fd.latest === fd.scene && Math.hypot(xy.x - fd.startX, xy.y - fd.startY) > 5)
+        setStatus("Déplacement bloqué : réduisez le cadre ou échangez les photos.");
+      return;
+    }
     const d = drag.current;
     if (!d) return;
     const dx = (e.clientX - d.startX) / d.cellW,
@@ -394,12 +454,19 @@ function App() {
     setDraft(d.latest);
   };
   const end = () => {
+    if (frameDrag.current) {
+      commit(frameDrag.current.latest);
+      frameDrag.current = null;
+      setDraft(null);
+      return;
+    }
     const d = drag.current;
     if (d?.changed) commit(d.latest);
     drag.current = null;
     setDraft(null);
   };
   const cancel = () => {
+    frameDrag.current = null;
     drag.current = null;
     setDraft(null);
   };
@@ -640,13 +707,21 @@ function App() {
           >
             {scene.ids.length ? (
               <>
-                <span className="fit-caption">{formats[scene.format].label} · aperçu</span>
+                <span className="fit-caption">
+                  {formatSpec(scene).label} ·{" "}
+                  {scene.freeCells
+                    ? moveFrames
+                      ? "Déplacer les cadres"
+                      : "Disposition libre · recadrer les photos"
+                    : "aperçu"}
+                </span>
                 <div className="canvas-wrap" style={{ width: displayWidth }}>
                   <canvas
                     ref={canvas}
                     width={w}
                     height={h}
                     tabIndex={0}
+                    style={{ cursor: moveFrames && scene.freeCells ? "move" : undefined }}
                     aria-label="Mosaïque. Sélectionnez une photo, déplacez-la avec la souris ou les flèches."
                     onPointerDown={begin}
                     onPointerMove={move}
@@ -659,6 +734,23 @@ function App() {
                         ArrowUp: [0, -0.03],
                         ArrowDown: [0, 0.03],
                       };
+                      if (
+                        v[e.key] &&
+                        moveFrames &&
+                        selected &&
+                        scene.freeCells?.[selected] &&
+                        !clean
+                      ) {
+                        e.preventDefault();
+                        const r = scene.freeCells[selected];
+                        commit(
+                          editCell(scene, selected, {
+                            x: r.x + v[e.key][0] / 3,
+                            y: r.y + v[e.key][1] / 3,
+                          }),
+                        );
+                        return;
+                      }
                       if (v[e.key] && selectedPlan && !adj.locked && !clean) {
                         e.preventDefault();
                         const effective = effectiveAdjustment(selectedPlan, adj);
@@ -692,12 +784,13 @@ function App() {
           </div>
           <div className="scene-summary">
             <div className="meta">
-              <strong>{formats[scene.format].label}</strong>
+              <strong>{formatSpec(scene).label}</strong>
               <span>{scene.ids.length} photo(s)</span>
               <span>
-                {formats[scene.format].mm
-                  ? formats[scene.format].mm!.map((v) => Math.round((v / 25.4) * 300)).join(" × ") +
-                    " px · 300 ppp"
+                {formatSpec(scene).mm
+                  ? formatSpec(scene)
+                      .mm!.map((v) => Math.round((v / 25.4) * 300))
+                      .join(" × ") + " px · 300 ppp"
                   : "Ratio " + ratio.toFixed(2)}
               </span>
             </div>
@@ -716,15 +809,23 @@ function App() {
           <section className="variants">
             <div className="variant-head">
               <h2>Propositions</h2>
-              <span>8 compositions</span>
+              <button aria-pressed={ranked} onClick={() => setRanked(!ranked)}>
+                {ranked ? "Ordre conseillé" : "Classer par qualité"}
+              </button>
             </div>
             <div className="variant-list">
-              {variants.map(([v, title]) => (
+              {(ranked
+                ? rankLayouts(photos, scene).map((item) => [item.id, item.label] as const)
+                : variants
+              ).map(([v, title]) => (
                 <button
-                  className={"variant " + (scene.layout === v ? "chosen" : "")}
+                  className={"variant " + (scene.layout === v && !scene.freeCells ? "chosen" : "")}
                   key={v}
-                  onClick={() => update({ layout: v })}
-                  aria-pressed={scene.layout === v}
+                  onClick={() => {
+                    setMoveFrames(false);
+                    update({ layout: v, freeCells: undefined });
+                  }}
+                  aria-pressed={scene.layout === v && !scene.freeCells}
                 >
                   <Preview photos={photos} scene={scene} images={images} variant={v} />
                   <span>{title}</span>
@@ -756,7 +857,13 @@ function App() {
                 Format
                 <select
                   value={scene.format}
-                  onChange={(e) => update({ format: e.target.value as Scene["format"] })}
+                  onChange={(e) =>
+                    update({
+                      format: e.target.value as Scene["format"],
+                      customSize: scene.customSize ?? { width: 3, height: 2, unit: "ratio" },
+                      freeCells: undefined,
+                    })
+                  }
                 >
                   {Object.entries(formats).map(([v, f]) => (
                     <option key={v} value={v}>
@@ -765,6 +872,232 @@ function App() {
                   ))}
                 </select>
               </label>
+              {scene.format === "custom" && (
+                <div className="custom-grid">
+                  <label className="field">
+                    Unité
+                    <select
+                      value={scene.customSize?.unit ?? "ratio"}
+                      onChange={(e) =>
+                        update({
+                          customSize: {
+                            ...(scene.customSize ?? { width: 3, height: 2 }),
+                            unit: e.target.value as "ratio" | "mm",
+                          },
+                        })
+                      }
+                    >
+                      <option value="ratio">Proportions</option>
+                      <option value="mm">Millimètres</option>
+                    </select>
+                  </label>
+                  {(["width", "height"] as const).map((key, i) => (
+                    <label className="field" key={key}>
+                      {i ? "Hauteur" : "Largeur"}
+                      <input
+                        type="number"
+                        min={1}
+                        max={1000}
+                        value={scene.customSize?.[key] ?? (i ? 2 : 3)}
+                        onChange={(e) => {
+                          const value = +e.target.value;
+                          if (value >= 1 && value <= 1000)
+                            update({
+                              customSize: {
+                                ...(scene.customSize ?? { width: 3, height: 2, unit: "ratio" }),
+                                [key]: value,
+                              },
+                              freeCells: undefined,
+                            });
+                        }}
+                      />
+                    </label>
+                  ))}
+                  {scene.customSize &&
+                    (scene.customSize.width / scene.customSize.height < 0.25 ||
+                      scene.customSize.width / scene.customSize.height > 4) && (
+                      <p className="alert">Ratio pris en charge : 1:4 à 4:1.</p>
+                    )}
+                </div>
+              )}
+              <button
+                disabled={!scene.ids.length}
+                onClick={() => {
+                  const included = photos.filter((p) => scene.ids.includes(p.id));
+                  const ratio = Math.exp(
+                    included.reduce((z, p) => z + Math.log(p.width / p.height), 0) /
+                      included.length,
+                  );
+                  update({
+                    format: "custom",
+                    customSize: {
+                      width: Math.round(Math.max(0.25, Math.min(4, ratio)) * 100),
+                      height: 100,
+                      unit: "ratio",
+                    },
+                    freeCells: undefined,
+                  });
+                }}
+              >
+                Proposer un format automatique
+              </button>
+              <details>
+                <summary>Cadres, texte et transparence</summary>
+                <div className="detail">
+                  <label className="checkbox">
+                    <input
+                      type="checkbox"
+                      checked={scene.transparent ?? false}
+                      onChange={(e) => update({ transparent: e.target.checked })}
+                    />{" "}
+                    Fond transparent
+                  </label>
+                  <label className="field range">
+                    <span>
+                      Bordure <output>{scene.border?.width ?? 0}</output>
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={20}
+                      value={scene.border?.width ?? 0}
+                      onChange={(e) =>
+                        update({
+                          border: {
+                            width: +e.target.value,
+                            color: scene.border?.color ?? "#ffffff",
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                  <label className="color-field">
+                    Couleur des bordures
+                    <input
+                      type="color"
+                      value={scene.border?.color ?? "#ffffff"}
+                      onChange={(e) =>
+                        update({
+                          border: { width: scene.border?.width ?? 0, color: e.target.value },
+                        })
+                      }
+                    />
+                  </label>
+                  <label className="field">
+                    Texte sous les photos
+                    <input
+                      maxLength={120}
+                      value={scene.caption?.text ?? ""}
+                      onChange={(e) =>
+                        update({
+                          caption: {
+                            text: e.target.value,
+                            color: scene.caption?.color ?? "#203b49",
+                          },
+                        })
+                      }
+                    />
+                  </label>
+                  <label className="color-field">
+                    Couleur du texte
+                    <input
+                      type="color"
+                      value={scene.caption?.color ?? "#203b49"}
+                      onChange={(e) =>
+                        update({
+                          caption: { text: scene.caption?.text ?? "", color: e.target.value },
+                        })
+                      }
+                    />
+                  </label>
+                </div>
+              </details>
+              <details>
+                <summary>Disposition libre</summary>
+                <div className="detail">
+                  <button
+                    aria-pressed={!!scene.freeCells}
+                    disabled={!scene.ids.length}
+                    onClick={() => {
+                      if (scene.freeCells) {
+                        update({ freeCells: undefined });
+                        setMoveFrames(false);
+                      } else {
+                        update({
+                          freeCells: freezeCells(
+                            w,
+                            h,
+                            photos.filter((p) => scene.ids.includes(p.id)),
+                            scene,
+                          ),
+                        });
+                        setMoveFrames(true);
+                      }
+                    }}
+                  >
+                    {scene.freeCells
+                      ? "Revenir à la disposition automatique"
+                      : "Personnaliser les cadres"}
+                  </button>
+                  {scene.freeCells && (
+                    <>
+                      <label className="checkbox">
+                        <input
+                          type="checkbox"
+                          checked={moveFrames}
+                          onChange={(e) => setMoveFrames(e.target.checked)}
+                        />{" "}
+                        Déplacer les cadres (sinon recadrer les photos)
+                      </label>
+                      {selected && scene.freeCells[selected] && (
+                        <>
+                          <div className="custom-grid">
+                            {(["x", "y", "w", "h"] as const).map((key, i) => (
+                              <label className="field" key={key}>
+                                {["X (%)", "Y (%)", "Largeur (%)", "Hauteur (%)"][i]}
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={100}
+                                  step={0.1}
+                                  value={+(scene.freeCells![selected][key] * 100).toFixed(2)}
+                                  onChange={(e) => {
+                                    const next = editCell(scene, selected, {
+                                      [key]: +e.target.value / 100,
+                                    });
+                                    if (next === scene)
+                                      setStatus("Le cadre ne peut pas recouvrir une autre photo.");
+                                    else commit(next);
+                                  }}
+                                />
+                              </label>
+                            ))}
+                          </div>
+                          <label className="field">
+                            Échanger avec
+                            <select
+                              value=""
+                              onChange={(e) => {
+                                if (e.target.value)
+                                  commit(swapCells(scene, selected, e.target.value));
+                              }}
+                            >
+                              <option value="">Choisir une photo…</option>
+                              {photos
+                                .filter((p) => scene.ids.includes(p.id) && p.id !== selected)
+                                .map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.name}
+                                  </option>
+                                ))}
+                            </select>
+                          </label>
+                        </>
+                      )}
+                    </>
+                  )}
+                </div>
+              </details>
               <label className="field">
                 Cadrage
                 <select
@@ -785,6 +1118,7 @@ function App() {
                   min="0"
                   max="30"
                   value={scene.gap}
+                  disabled={!!scene.freeCells}
                   onChange={(e) => update({ gap: +e.target.value })}
                 />
               </label>
@@ -797,9 +1131,15 @@ function App() {
                   min="0"
                   max="50"
                   value={scene.margin}
+                  disabled={!!scene.freeCells}
                   onChange={(e) => update({ margin: +e.target.value })}
                 />
               </label>
+              {scene.freeCells && (
+                <p className="subtle">
+                  Espacement et marge s’appliquent aux propositions automatiques.
+                </p>
+              )}
               <label className="color-field">
                 Fond de la mosaïque{" "}
                 <input
@@ -837,7 +1177,7 @@ function App() {
                     La disposition pondérée tient compte des cinq niveaux. Les dispositions
                     dominantes privilégient les photos les plus importantes.
                   </p>
-                  <button onClick={() => update({ layout: "weighted" })}>
+                  <button onClick={() => update({ layout: "weighted", freeCells: undefined })}>
                     Disposition pondérée
                   </button>
                   <label className="field range">
@@ -947,6 +1287,57 @@ function App() {
                   viewBox="0 0 1000 1000"
                   preserveAspectRatio="none"
                   aria-label="Zones sur la photo entière"
+                  style={{
+                    pointerEvents: zoneMode ? "auto" : "none",
+                    touchAction: zoneMode ? "none" : undefined,
+                    cursor: zoneMode ? "crosshair" : undefined,
+                  }}
+                  onPointerDown={(e) => {
+                    if (!zoneMode) return;
+                    const b = e.currentTarget.getBoundingClientRect();
+                    zoneStart.current = {
+                      x: (e.clientX - b.left) / b.width,
+                      y: (e.clientY - b.top) / b.height,
+                    };
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                  }}
+                  onPointerMove={(e) => {
+                    const a = zoneStart.current;
+                    if (!a || !zoneMode) return;
+                    const b = e.currentTarget.getBoundingClientRect();
+                    const x = Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)),
+                      y = Math.max(0, Math.min(1, (e.clientY - b.top) / b.height));
+                    setZoneDraft({
+                      x: Math.min(a.x, x),
+                      y: Math.min(a.y, y),
+                      w: Math.abs(a.x - x),
+                      h: Math.abs(a.y - y),
+                    });
+                  }}
+                  onPointerCancel={() => {
+                    zoneStart.current = null;
+                    setZoneDraft(null);
+                  }}
+                  onPointerUp={(e) => {
+                    setZoneDraft(null);
+                    const a = zoneStart.current;
+                    zoneStart.current = null;
+                    if (!a || !zoneMode) return;
+                    const b = e.currentTarget.getBoundingClientRect();
+                    const x = Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)),
+                      y = Math.max(0, Math.min(1, (e.clientY - b.top) / b.height));
+                    const r = {
+                      x: Math.min(a.x, x),
+                      y: Math.min(a.y, y),
+                      w: Math.abs(a.x - x),
+                      h: Math.abs(a.y - y),
+                    };
+                    if (r.w >= 0.005 && r.h >= 0.005) {
+                      const old = scene.manualZones?.[photo.id] ?? [];
+                      if (old.length < 20)
+                        update({ manualZones: { ...scene.manualZones, [photo.id]: [...old, r] } });
+                    }
+                  }}
                 >
                   {photo.faces.map((f, i) => {
                     const m = protectBox(f);
@@ -988,6 +1379,32 @@ function App() {
                       </React.Fragment>
                     );
                   })}
+                  {zoneDraft && (
+                    <rect
+                      x={zoneDraft.x * 1000}
+                      y={zoneDraft.y * 1000}
+                      width={zoneDraft.w * 1000}
+                      height={zoneDraft.h * 1000}
+                      stroke="#8b5cf6"
+                      fill="#8b5cf633"
+                      vectorEffect="non-scaling-stroke"
+                      strokeWidth="2"
+                    />
+                  )}
+                  {(scene.manualZones?.[photo.id] ?? []).map((r, i) => (
+                    <rect
+                      key={"manual" + i}
+                      x={r.x * 1000}
+                      y={r.y * 1000}
+                      width={r.w * 1000}
+                      height={r.h * 1000}
+                      stroke="#8b5cf6"
+                      strokeDasharray="9 5"
+                      fill="none"
+                      vectorEffect="non-scaling-stroke"
+                      strokeWidth="3"
+                    />
+                  ))}
                   {selectedPlan &&
                     (() => {
                       const { c, draw, rotation } = selectedPlan;
@@ -1016,10 +1433,75 @@ function App() {
                 {selectedPlan &&
                   ` · ${selectedPlan.faceCut} visage(s) rogné(s) · ${selectedPlan.marginCut} marge(s) rognée(s)`}
               </p>
+              <div className="row wrap">
+                <button aria-pressed={zoneMode} onClick={() => setZoneMode(!zoneMode)}>
+                  {zoneMode ? "Terminer le tracé" : "Tracer une zone à protéger"}
+                </button>
+                <button
+                  disabled={!scene.manualZones?.[photo.id]?.length}
+                  onClick={() =>
+                    update({
+                      manualZones: {
+                        ...scene.manualZones,
+                        [photo.id]: (scene.manualZones?.[photo.id] ?? []).slice(0, -1),
+                      },
+                    })
+                  }
+                >
+                  Retirer la dernière zone
+                </button>
+              </div>
+              <details>
+                <summary>Définir une zone au clavier</summary>
+                <div className="detail custom-grid">
+                  {(["x", "y", "w", "h"] as const).map((k, i) => (
+                    <label className="field" key={k}>
+                      {["Zone X (%)", "Zone Y (%)", "Largeur zone (%)", "Hauteur zone (%)"][i]}
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={zoneFields[k]}
+                        onChange={(e) => setZoneFields((v) => ({ ...v, [k]: +e.target.value }))}
+                      />
+                    </label>
+                  ))}
+                  <button
+                    disabled={
+                      zoneFields.x < 0 ||
+                      zoneFields.y < 0 ||
+                      zoneFields.w < 0.5 ||
+                      zoneFields.h < 0.5 ||
+                      zoneFields.x + zoneFields.w > 100 ||
+                      zoneFields.y + zoneFields.h > 100 ||
+                      (scene.manualZones?.[photo.id]?.length ?? 0) >= 20
+                    }
+                    onClick={() =>
+                      update({
+                        manualZones: {
+                          ...scene.manualZones,
+                          [photo.id]: [
+                            ...(scene.manualZones?.[photo.id] ?? []),
+                            {
+                              x: zoneFields.x / 100,
+                              y: zoneFields.y / 100,
+                              w: zoneFields.w / 100,
+                              h: zoneFields.h / 100,
+                            },
+                          ],
+                        },
+                      })
+                    }
+                  >
+                    Ajouter la zone
+                  </button>
+                </div>
+              </details>
               <div className="legend">
                 <span>Vert : visage préservé</span>
                 <span>Rouge : visage rogné</span>
                 <span>Pointillé : marge</span>
+                <span>Violet : zone manuelle (comptée dans les marges)</span>
                 <span>Bleu : cadrage</span>
               </div>
               <button

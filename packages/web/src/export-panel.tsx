@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { formats, type Scene } from "@photo-mosaic/core";
+import { formatSpec, type Scene } from "@photo-mosaic/core";
 
 type Profile = "print" | "screen" | "email" | "archive" | "custom";
 type Format = "jpeg" | "png" | "webp" | "tiff" | "pdf";
@@ -181,7 +181,7 @@ export function ExportPanel({
     setStatus(`${succeeded}/${selected.length} fichier(s) prêt(s). ${errors.join(" · ")}`);
     setBusy(false);
   };
-  const f = formats[scene.format];
+  const f = formatSpec(scene);
   return (
     <dialog
       ref={ref}

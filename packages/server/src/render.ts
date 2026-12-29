@@ -3,6 +3,10 @@ import { PDFDocument } from "pdf-lib";
 import {
   plans,
   formats,
+  formatSpec,
+  validFreeCells,
+  contentHeight,
+  captionSize,
   variants,
   right,
   bottom,
@@ -99,6 +103,52 @@ export function validateExport(value: unknown, photos: Photo[]): ExportRequest {
     gap: num(raw.gap, 0, 30),
     margin: num(raw.margin, 0, 50),
   };
+  if (raw.customSize !== undefined) {
+    const c = object(raw.customSize);
+    const width = num(c.width, 1, 1000),
+      height = num(c.height, 1, 1000);
+    if (width / height < 0.25 || width / height > 4) invalid("Ratio entre 1:4 et 4:1 requis.");
+    scene.customSize = { width, height, unit: choice(c.unit, ["mm", "ratio"]) };
+  }
+  const rect = (v: unknown): Rect => {
+    const q = object(v);
+    const r = {
+      x: num(q.x, 0, 1),
+      y: num(q.y, 0, 1),
+      w: num(q.w, 0.005, 1),
+      h: num(q.h, 0.005, 1),
+    };
+    if (r.x + r.w > 1.000001 || r.y + r.h > 1.000001) invalid("Zone hors image.");
+    return r;
+  };
+  if (raw.freeCells !== undefined) {
+    const cells = object(raw.freeCells);
+    scene.freeCells = Object.fromEntries(ids.map((id) => [id, rect(cells[id])]));
+    if (!validFreeCells(ids, scene.freeCells)) invalid("Cadres superposés ou invalides.");
+  }
+  if (raw.manualZones !== undefined) {
+    const zones = object(raw.manualZones);
+    scene.manualZones = {};
+    for (const id of ids)
+      if (Object.hasOwn(zones, id)) {
+        const a = zones[id];
+        if (!Array.isArray(a) || a.length > 20) invalid("Trop de zones.");
+        scene.manualZones[id] = (a as unknown[]).map(rect);
+      }
+  }
+  const color = (x: unknown) =>
+    typeof x === "string" && /^#[0-9a-f]{6}$/i.test(x) ? x : invalid("Couleur invalide.");
+  if (raw.border !== undefined) {
+    const b = object(raw.border);
+    scene.border = { width: num(b.width, 0, 20), color: color(b.color) };
+  }
+  if (raw.caption !== undefined) {
+    const c = object(raw.caption);
+    if (typeof c.text !== "string" || c.text.length > 120 || /[\u0000-\u001f]/.test(c.text))
+      invalid("Texte invalide.");
+    scene.caption = { text: c.text as string, color: color(c.color) };
+  }
+  if (raw.transparent !== undefined) scene.transparent = bool(raw.transparent);
   return {
     scene,
     profile: choice(r.profile, ["print", "screen", "email", "archive", "custom"]),
@@ -113,7 +163,7 @@ export function validateExport(value: unknown, photos: Photo[]): ExportRequest {
 }
 
 export function exportDimensions(r: ExportRequest): [number, number] {
-  const f = formats[r.scene.format];
+  const f = formatSpec(r.scene);
   const size: [number, number] =
     r.profile === "print" && f.mm
       ? [Math.round((f.mm[0] * r.density) / 25.4), Math.round((f.mm[1] * r.density) / 25.4)]
@@ -129,13 +179,14 @@ export function exportDimensions(r: ExportRequest): [number, number] {
 // are not re-optimized at export time.
 function geometry(scene: Scene, photos: Photo[], w: number, h: number) {
   const width = 1000,
-    height = Math.round(width / formats[scene.format].ratio);
+    height = Math.round(width / formatSpec(scene).ratio);
   const sx = w / width,
     sy = h / height;
   const scale = (r: Rect): Rect => ({ x: r.x * sx, y: r.y * sy, w: r.w * sx, h: r.h * sy });
   return plans(width, height, photos, scene).map((p) => ({
     ...p,
     c: { ...scale(p.c), id: p.c.id },
+    frame: { ...scale(p.frame), id: p.frame.id },
     draw: scale(p.draw),
   }));
 }
@@ -168,6 +219,21 @@ export async function renderMaster(s: Scene, sources: Source[], w: number, h: nu
     const c = p.c,
       d = p.draw,
       source = map.get(c.id)!;
+    if (s.border?.width) {
+      const f = p.frame,
+        left = Math.round(f.x),
+        top = Math.round(f.y),
+        width = Math.round(right(f)) - left,
+        height = Math.round(bottom(f)) - top;
+      if (width > 0 && height > 0)
+        parts.push({
+          input: await sharp({ create: { width, height, channels: 3, background: s.border.color } })
+            .png()
+            .toBuffer(),
+          left,
+          top,
+        });
+    }
     const left = Math.round(Math.max(c.x, d.x)),
       top = Math.round(Math.max(c.y, d.y)),
       r = Math.round(Math.min(right(c), right(d))),
@@ -223,8 +289,30 @@ export async function renderMaster(s: Scene, sources: Source[], w: number, h: nu
       top,
     });
   }
-  const master = sharp({ create: { width: w, height: h, channels: 3, background: s.bg } });
-  return (parts.length ? master.composite(parts) : master).removeAlpha().raw().toBuffer();
+  if (s.caption?.text) {
+    const esc = (t: string) =>
+      t.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+    const top = Math.round(contentHeight(h, s)),
+      height = h - top,
+      size = captionSize(w, h, s.caption.text);
+    parts.push({
+      input: Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${height}"><text x="${w / 2}" y="${height * 0.67}" font-family="sans-serif" font-size="${size}" fill="${s.caption.color}" text-anchor="middle">${esc(s.caption.text)}</text></svg>`,
+      ),
+      left: 0,
+      top,
+    });
+  }
+  const master = sharp({
+    create: {
+      width: w,
+      height: h,
+      channels: s.transparent ? 4 : 3,
+      background: s.transparent ? { r: 0, g: 0, b: 0, alpha: 0 } : s.bg,
+    },
+  });
+  const result = parts.length ? master.composite(parts) : master;
+  return (s.transparent ? result.ensureAlpha() : result.removeAlpha()).raw().toBuffer();
 }
 export async function renderExport(req: ExportRequest, sources: Source[]) {
   const [w, h] = exportDimensions(req),
@@ -237,7 +325,7 @@ export async function renderExport(req: ExportRequest, sources: Source[]) {
     );
   const master = await renderMaster(req.scene, sources, w, h);
   const pipeline = () =>
-    sharp(master, { raw: { width: w, height: h, channels: 3 } })
+    sharp(master, { raw: { width: w, height: h, channels: req.scene.transparent ? 4 : 3 } })
       .withMetadata({ density: req.density })
       .withIccProfile("srgb");
   let quality = req.quality;
@@ -247,10 +335,16 @@ export async function renderExport(req: ExportRequest, sources: Source[]) {
     if (req.format === "webp")
       return pipeline().webp({ quality, lossless: req.lossless }).toBuffer();
     if (req.format === "jpeg")
-      return pipeline().jpeg({ quality, chromaSubsampling: "4:4:4" }).toBuffer();
-    const jpeg = await pipeline().jpeg({ quality, chromaSubsampling: "4:4:4" }).toBuffer();
+      return pipeline()
+        .flatten({ background: req.scene.bg })
+        .jpeg({ quality, chromaSubsampling: "4:4:4" })
+        .toBuffer();
+    const jpeg = await pipeline()
+      .flatten({ background: req.scene.bg })
+      .jpeg({ quality, chromaSubsampling: "4:4:4" })
+      .toBuffer();
     const doc = await PDFDocument.create(),
-      f = formats[req.scene.format],
+      f = formatSpec(req.scene),
       mm =
         req.profile === "print" && f.mm
           ? f.mm

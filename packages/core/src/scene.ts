@@ -34,6 +34,7 @@ export const formats = {
   square: { ratio: 1, label: "Carré", mm: null },
   screen: { ratio: 16 / 9, label: "Écran 16:9", mm: null },
   card: { ratio: 1.5, label: "Carte 15 × 10 cm", mm: [150, 100] },
+  custom: { ratio: 1, label: "Personnalisé", mm: null },
 } as const;
 export type Scene = {
   ids: string[];
@@ -45,6 +46,12 @@ export type Scene = {
   bg: string;
   importance: Record<string, number>;
   adjustments: Record<string, Adjustment>;
+  customSize?: { width: number; height: number; unit: "mm" | "ratio" };
+  freeCells?: Record<string, Rect>;
+  manualZones?: Record<string, Rect[]>;
+  border?: { width: number; color: string };
+  caption?: { text: string; color: string };
+  transparent?: boolean;
 };
 export const initialScene: Scene = {
   ids: [],
@@ -68,11 +75,11 @@ export const contains = (a: Rect, b: Rect) =>
   bottom(b) <= bottom(a) + 1e-5;
 export const importance = (s: Scene, id: string) => s.importance[id] ?? 3;
 const weights = [0, 0.55, 0.77, 1, 1.65, 2.7];
-export function layout(w: number, h: number, photos: Photo[], s: Scene, type = s.layout): Cell[] {
+function automaticLayout(w: number, h: number, photos: Photo[], s: Scene, type = s.layout): Cell[] {
   const n = photos.length;
   if (!n) return [];
   const m = Math.min(Math.min(w, h) * 0.15, (s.margin * w) / 1000),
-    g = (s.gap * w) / 1000,
+    g = Math.min((s.gap * w) / 1000, (Math.min(w, h) * 0.45) / Math.max(1, Math.sqrt(n))),
     x = m,
     y = m,
     W = w - 2 * m,
@@ -217,6 +224,103 @@ export function layout(w: number, h: number, photos: Photo[], s: Scene, type = s
   }
   return cells;
 }
+export function formatSpec(s: Scene): {
+  ratio: number;
+  label: string;
+  mm: readonly [number, number] | null;
+} {
+  const size = s.customSize;
+  if (s.format === "custom" && size)
+    return {
+      ratio: clamp(size.width / size.height, 0.25, 4),
+      label: `Personnalisé ${size.width} × ${size.height}${size.unit === "mm" ? " mm" : ""}`,
+      mm: size.unit === "mm" ? [size.width, size.height] : null,
+    };
+  return formats[s.format];
+}
+export const contentHeight = (h: number, s: Scene) => (s.caption?.text ? h * 0.88 : h);
+export const captionSize = (w: number, h: number, text: string) =>
+  Math.min(h * 0.065, (w * 1.5) / Math.max(4, Array.from(text).length));
+export const overlap = (a: Rect, b: Rect) =>
+  Math.max(0, Math.min(right(a), right(b)) - Math.max(a.x, b.x)) *
+  Math.max(0, Math.min(bottom(a), bottom(b)) - Math.max(a.y, b.y));
+export function validFreeCells(ids: string[], cells: Record<string, Rect> | undefined) {
+  if (!cells || ids.some((id) => !Object.hasOwn(cells, id))) return false;
+  const rs = ids.map((id) => cells[id]);
+  return (
+    rs.every(
+      (r) =>
+        Object.values(r).every(Number.isFinite) &&
+        r.w >= 0.005 &&
+        r.h >= 0.005 &&
+        contains({ x: 0, y: 0, w: 1, h: 1 }, r),
+    ) && rs.every((r, i) => rs.slice(i + 1).every((b) => overlap(r, b) < 1e-8))
+  );
+}
+export function layout(w: number, h: number, photos: Photo[], s: Scene, type = s.layout): Cell[] {
+  const ch = contentHeight(h, s);
+  if (
+    type === s.layout &&
+    validFreeCells(
+      photos.map((p) => p.id),
+      s.freeCells,
+    )
+  )
+    return photos.map((p) => {
+      const r = s.freeCells![p.id];
+      return { id: p.id, x: r.x * w, y: r.y * ch, w: r.w * w, h: r.h * ch };
+    });
+  return automaticLayout(w, ch, photos, s, type);
+}
+export function freezeCells(w: number, h: number, photos: Photo[], s: Scene) {
+  const ch = contentHeight(h, s);
+  return Object.fromEntries(
+    layout(w, h, photos, s).map((c) => [
+      c.id,
+      { x: c.x / w, y: c.y / ch, w: c.w / w, h: c.h / ch },
+    ]),
+  );
+}
+export function editCell(s: Scene, id: string, patch: Partial<Rect>): Scene {
+  if (!s.freeCells || !Object.hasOwn(s.freeCells, id)) return s;
+  const r = { ...s.freeCells[id], ...patch };
+  r.w = clamp(r.w, 0.005, 1);
+  r.h = clamp(r.h, 0.005, 1);
+  r.x = clamp(r.x, 0, 1 - r.w);
+  r.y = clamp(r.y, 0, 1 - r.h);
+  const next = { ...s.freeCells, [id]: r };
+  return validFreeCells(s.ids, next) ? { ...s, freeCells: next } : s;
+}
+export function swapCells(s: Scene, a: string, b: string): Scene {
+  if (!s.freeCells?.[a] || !s.freeCells?.[b]) return s;
+  return { ...s, freeCells: { ...s.freeCells, [a]: s.freeCells[b], [b]: s.freeCells[a] } };
+}
+export function rankLayouts(photos: Photo[], s: Scene) {
+  const w = 1000,
+    h = Math.round(w / formatSpec(s).ratio);
+  return variants
+    .map(([id, label]) => {
+      const pp = plans(w, h, photos, { ...s, freeCells: undefined }, id);
+      const cuts = pp.reduce((v, p) => v + p.faceCut + p.marginCut, 0);
+      const crop =
+        pp.reduce(
+          (v, p) => v + 1 - Math.min(1, p.c.w / p.draw.w) * Math.min(1, p.c.h / p.draw.h),
+          0,
+        ) / Math.max(1, pp.length);
+      const coverage =
+        pp.reduce((v, p) => v + Math.min(p.c.w, p.draw.w) * Math.min(p.c.h, p.draw.h), 0) /
+        (w * contentHeight(h, s));
+      return {
+        id,
+        label,
+        cuts,
+        crop,
+        coverage,
+        score: cuts * 100 + crop * 10 + (1 - coverage) * 4,
+      };
+    })
+    .sort((a, b) => a.score - b.score);
+}
 export function rotateBox(f: Rect, rotation: number): Rect {
   switch (rotation) {
     case 90:
@@ -239,13 +343,18 @@ export const protectBox = (f: Rect): Rect => {
     h: Math.min(1, bottom(f) + 0.2 * f.h) - y,
   };
 };
-export function plan(p: Photo, c: Cell, s: Scene) {
+export function plan(p: Photo, c: Cell, s: Scene, width = 1000) {
+  const frame = { ...c };
+  const b = Math.min(((s.border?.width ?? 0) * width) / 1000, c.w * 0.2, c.h * 0.2);
+  if (b > 0) c = { ...c, x: c.x + b, y: c.y + b, w: c.w - 2 * b, h: c.h - 2 * b };
   const a = s.adjustments[p.id] ?? defaultAdjustment,
     turn = a.rotation % 180 !== 0,
     iw = turn ? p.height : p.width,
     ih = turn ? p.width : p.height;
   const faces = p.faces.map((f) => rotateBox(f, a.rotation)),
-    margins = p.faces.map((f) => rotateBox(protectBox(f), a.rotation));
+    margins = [...p.faces.map(protectBox), ...(s.manualZones?.[p.id] ?? [])].map((f) =>
+      rotateBox(f, a.rotation),
+    );
   const manual = a.locked || a.zoom !== 1 || a.x !== 0 || a.y !== 0;
   const unverified = p.analysis !== "ready";
   let fallback = s.crop === "smart" && !manual && unverified;
@@ -289,6 +398,7 @@ export function plan(p: Photo, c: Cell, s: Scene) {
     marginCut = protectedBoxes.filter((f) => !contains(c, f)).length;
   return {
     c,
+    frame,
     draw: { x: ox, y: oy, w: dw, h: dh },
     faces: projected,
     margins: protectedBoxes,
@@ -305,5 +415,5 @@ export function plan(p: Photo, c: Cell, s: Scene) {
 export function plans(w: number, h: number, photos: Photo[], s: Scene, type = s.layout) {
   const map = new Map(photos.map((p) => [p.id, p])),
     selected = s.ids.map((id) => map.get(id)).filter((p): p is Photo => !!p);
-  return layout(w, h, selected, s, type).map((c) => plan(map.get(c.id)!, c, s));
+  return layout(w, h, selected, s, type).map((c) => plan(map.get(c.id)!, c, s, w));
 }
