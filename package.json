@@ -14,7 +14,9 @@
     "test": "vitest run",
     "check": "npm run format:check && npm run typecheck && npm test",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "dev:server": "node packages/server/src/main.ts",
+    "import:local": "node packages/server/src/cli.ts"
   },
   "devDependencies": {
     "@types/node": "24.10.1",
