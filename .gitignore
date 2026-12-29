@@ -27,3 +27,5 @@ data/
 models/
 exports/
 benchmark-results/
+
+!tests/fixtures/synthetic-group.jpg

@@ -247,7 +247,10 @@ export function plan(p: Photo, c: Cell, s: Scene) {
   const faces = p.faces.map((f) => rotateBox(f, a.rotation)),
     margins = p.faces.map((f) => rotateBox(protectBox(f), a.rotation));
   const manual = a.locked || a.zoom !== 1 || a.x !== 0 || a.y !== 0;
-  let factor = (s.crop === "contain" ? Math.min : Math.max)(c.w / iw, c.h / ih) * a.zoom,
+  const unverified = p.analysis !== "ready";
+  let fallback = s.crop === "smart" && !manual && unverified;
+  let factor =
+      (s.crop === "contain" || fallback ? Math.min : Math.max)(c.w / iw, c.h / ih) * a.zoom,
     dw = iw * factor,
     dh = ih * factor;
   let ox = c.x + (c.w - dw) / 2 + a.x * c.w,
@@ -266,6 +269,7 @@ export function plan(p: Photo, c: Cell, s: Scene) {
       ox = clamp(ox, xmin, xmax);
       oy = clamp(oy, ymin, ymax);
     } else {
+      fallback = true;
       factor = Math.min(c.w / iw, c.h / ih);
       dw = iw * factor;
       dh = ih * factor;
@@ -291,6 +295,8 @@ export function plan(p: Photo, c: Cell, s: Scene) {
     faceCut,
     marginCut,
     rotation: a.rotation,
+    fallback,
+    analysis: p.analysis,
     iw,
     ih,
     scale: factor,

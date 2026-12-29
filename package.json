@@ -16,7 +16,8 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "dev:server": "node packages/server/src/main.ts",
-    "import:local": "node packages/server/src/cli.ts"
+    "import:local": "node packages/server/src/cli.ts",
+    "setup:model": "node packages/server/src/setup-model.ts"
   },
   "devDependencies": {
     "@types/node": "24.10.1",
