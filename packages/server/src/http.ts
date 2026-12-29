@@ -3,11 +3,12 @@ import type { AddressInfo } from "node:net";
 import { Readable } from "node:stream";
 import Fastify, { type FastifyInstance } from "fastify";
 import { ImportError, PhotoStore, type ImportLimits } from "./store.ts";
+import type { Detector } from "./faces.ts";
 
 export type LocalServer = { app: FastifyInstance; store: PhotoStore; token: string };
 
 export async function createLocalServer(
-  options: { tempParent?: string; limits?: Partial<ImportLimits> } = {},
+  options: { tempParent?: string; limits?: Partial<ImportLimits>; detector?: Detector } = {},
 ): Promise<LocalServer> {
   const store = await PhotoStore.create(options);
   const token = randomBytes(32).toString("hex");
@@ -78,6 +79,7 @@ export async function createLocalServer(
   });
 
   app.get("/health", async () => ({ status: "ok" }));
+  app.get("/api/analysis", async () => store.analysisStatus());
   app.get("/api/photos", async () => ({ photos: store.list() }));
   app.post("/api/photos", async (req, reply) => {
     const filename = req.headers["x-photo-mosaic-filename"];
@@ -104,6 +106,12 @@ export async function createLocalServer(
     await store.remove(req.params.id);
     return reply.code(204).send();
   });
-  app.addHook("onClose", async () => store.close());
+  app.addHook("onClose", async () => {
+    try {
+      await store.close();
+    } finally {
+      await options.detector?.close?.();
+    }
+  });
   return { app, store, token };
 }

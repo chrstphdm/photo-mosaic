@@ -1,13 +1,14 @@
 # Import local — incrément V1 (#2)
 
-Cet incrément est un backend testable en ligne de commande. Il ne contient pas encore d’interface graphique, de sauvegarde autonome ou de détection de visages.
+Cet incrément est un backend testable en ligne de commande. Il ne contient pas encore d’interface graphique, de sauvegarde autonome ; la détection de visages est disponible avec le modèle vérifié.
 
 ## Recette sur Chromebook / Linux
 
 Avec Node.js 24, depuis le dépôt :
 
 ```bash
-npm ci
+ONNXRUNTIME_NODE_INSTALL=skip npm ci
+npm run setup:model
 npm run check
 npm run dev:server
 ```

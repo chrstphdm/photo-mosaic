@@ -7,6 +7,7 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import sharp from "sharp";
 import type { Photo } from "@photo-mosaic/core";
+import type { Detector } from "./faces.ts";
 
 const MiB = 1024 * 1024;
 
@@ -100,12 +101,17 @@ export class PhotoStore {
   private busy = false;
   private closed = false;
 
-  private constructor(root: string, limits: ImportLimits) {
+  private readonly detector?: Detector;
+
+  private constructor(root: string, limits: ImportLimits, detector?: Detector) {
+    this.detector = detector;
     this.root = root;
     this.limits = limits;
   }
 
-  static async create(options: { tempParent?: string; limits?: Partial<ImportLimits> } = {}) {
+  static async create(
+    options: { tempParent?: string; limits?: Partial<ImportLimits>; detector?: Detector } = {},
+  ) {
     const limits = { ...defaultLimits, ...options.limits };
     for (const [k, v] of Object.entries(limits)) {
       if (!Number.isSafeInteger(v) || v < (k === "minFreeBytes" ? 0 : 1))
@@ -114,11 +120,15 @@ export class PhotoStore {
     const root = await mkdtemp(join(options.tempParent ?? tmpdir(), "photo-mosaic-"));
     try {
       await chmod(root, 0o700);
-      return new PhotoStore(root, limits);
+      return new PhotoStore(root, limits, options.detector);
     } catch (error) {
       await rm(root, { recursive: true, force: true });
       throw error;
     }
+  }
+
+  analysisStatus() {
+    return this.detector?.status ?? { available: false, message: "Détecteur non chargé." };
   }
 
   list(): ImportedPhoto[] {
@@ -267,6 +277,14 @@ export class PhotoStore {
       const diskBytes = bytes + (await stat(thumbnail)).size;
       if (this.usedBytes + diskBytes > this.limits.maxSessionBytes)
         throw new ImportError("BYTE_LIMIT", "Espace de session insuffisant.", 413);
+      if (this.detector?.status.available) {
+        try {
+          photo.faces = await this.detector.detect(original, photo.width, photo.height);
+          photo.analysis = "ready";
+        } catch {
+          photo.analysis = "error";
+        }
+      }
       this.entries.set(id, { photo, original, thumbnail, diskBytes });
       this.usedBytes += diskBytes;
       committed = true;
