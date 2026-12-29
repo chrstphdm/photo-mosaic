@@ -10,5 +10,5 @@
     "types": ["node"],
     "jsx": "react-jsx"
   },
-  "include": ["packages/**/*.ts", "tests/**/*.ts", "packages/**/*.tsx"]
+  "include": ["packages/**/*.ts", "tests/**/*.ts", "packages/**/*.tsx", "scripts/**/*.ts"]
 }
