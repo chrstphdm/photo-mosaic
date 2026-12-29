@@ -40,4 +40,4 @@ Libellés français explicites, navigation clavier, focus visible, contrastes su
 
 ## Evidence on Hand
 
-Maquette interactive V3 et benchmarks isolés approuvés ; aucune validation de l’application complète à ce stade. Photos de référence privées exclues du dépôt. Voir docs/ROADMAP.md.
+Maquette interactive V3 et benchmarks isolés approuvés. La branche de qualification V1 possède une validation synthétique intégrée sur 12 et 30 sources distinctes (détection réelle, exports, SHA-256 et projet autonome). La CI complète, la recette sur le Chromebook de référence et les imports Google réels restent indispensables avant publication stable. Photos de référence privées exclues du dépôt. Voir docs/ROADMAP.md et docs/QUALIFICATION.md.
