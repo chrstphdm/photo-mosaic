@@ -51,6 +51,50 @@ const presets = {
     lossless: false,
   },
 } as const;
+type Settings = {
+  quality: number;
+  density: number;
+  maxSide: number;
+  budget: number;
+  lossless: boolean;
+};
+type SavedProfile = { name: string; profile: Profile; formats: Format[]; settings: Settings };
+const profileKey = "photo-mosaic-export-profiles-v1";
+function loadProfiles(): SavedProfile[] {
+  try {
+    const values = JSON.parse(localStorage.getItem(profileKey) ?? "[]");
+    return Array.isArray(values)
+      ? values
+          .filter(
+            (p) =>
+              p &&
+              typeof p.name === "string" &&
+              p.name.length <= 60 &&
+              Object.hasOwn(presets, p.profile) &&
+              Array.isArray(p.formats) &&
+              p.formats.length &&
+              p.formats.every((f: Format) => types.includes(f)) &&
+              p.settings &&
+              Number.isInteger(p.settings.quality) &&
+              p.settings.quality >= 1 &&
+              p.settings.quality <= 100 &&
+              Number.isInteger(p.settings.density) &&
+              p.settings.density >= 72 &&
+              p.settings.density <= 600 &&
+              Number.isInteger(p.settings.maxSide) &&
+              p.settings.maxSide >= 200 &&
+              p.settings.maxSide <= 8000 &&
+              Number.isInteger(p.settings.budget) &&
+              p.settings.budget >= 0 &&
+              p.settings.budget <= 100000000 &&
+              typeof p.settings.lossless === "boolean",
+          )
+          .slice(0, 12)
+      : [];
+  } catch {
+    return [];
+  }
+}
 type Result = { url: string; name: string; bytes: number; dimensions: string; quality: string };
 export function ExportPanel({
   scene,
@@ -72,6 +116,8 @@ export function ExportPanel({
     budget: number;
     lossless: boolean;
   }>({ ...presets.print });
+  const [saved, setSaved] = useState<SavedProfile[]>(loadProfiles),
+    [profileName, setProfileName] = useState("");
   const [accept, setAccept] = useState(false),
     [busy, setBusy] = useState(false),
     [status, setStatus] = useState(""),
@@ -202,7 +248,11 @@ export function ExportPanel({
         <fieldset disabled={busy} className="export-settings">
           <label className="field">
             Profil
-            <select value={profile} onChange={(e) => selectProfile(e.target.value as Profile)}>
+            <select
+              aria-label="Profil"
+              value={profile}
+              onChange={(e) => selectProfile(e.target.value as Profile)}
+            >
               {Object.entries(presets).map(([id, p]) => (
                 <option key={id} value={id}>
                   {p.label}
@@ -210,6 +260,79 @@ export function ExportPanel({
               ))}
             </select>
           </label>
+          <details>
+            <summary>Mes profils enregistrés</summary>
+            <div className="detail">
+              <label className="field">
+                Charger un profil
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const p = saved.find((x) => x.name === e.target.value);
+                    if (p) {
+                      setProfile(p.profile);
+                      setSettings(p.settings);
+                      setSelected(p.formats);
+                      setProfileName(p.name);
+                    }
+                  }}
+                >
+                  <option value="">Choisir…</option>
+                  {saved.map((p) => (
+                    <option key={p.name}>{p.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                Nom du profil
+                <input
+                  maxLength={60}
+                  value={profileName}
+                  onChange={(e) => setProfileName(e.target.value)}
+                />
+              </label>
+              <div className="row wrap">
+                <button
+                  disabled={
+                    !profileName.trim() ||
+                    (!saved.some((p) => p.name === profileName.trim()) && saved.length >= 12) ||
+                    !preflight
+                  }
+                  onClick={() => {
+                    const name = profileName.trim(),
+                      next = [
+                        ...saved.filter((p) => p.name !== name),
+                        { name, profile, formats: [...selected], settings: { ...settings } },
+                      ];
+                    try {
+                      localStorage.setItem(profileKey, JSON.stringify(next));
+                      setSaved(next);
+                      setStatus("Profil enregistré sur cet appareil.");
+                    } catch {
+                      setStatus("Enregistrement local indisponible.");
+                    }
+                  }}
+                >
+                  Enregistrer
+                </button>
+                <button
+                  disabled={!saved.some((p) => p.name === profileName.trim())}
+                  onClick={() => {
+                    const next = saved.filter((p) => p.name !== profileName.trim());
+                    try {
+                      localStorage.setItem(profileKey, JSON.stringify(next));
+                      setSaved(next);
+                      setProfileName("");
+                    } catch {
+                      setStatus("Suppression locale indisponible.");
+                    }
+                  }}
+                >
+                  Supprimer
+                </button>
+              </div>
+            </div>
+          </details>
           <div className="field">
             <span>Formats</span>
             <div className="export-formats">

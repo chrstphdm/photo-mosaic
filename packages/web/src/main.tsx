@@ -171,6 +171,8 @@ function App() {
   const [zoneMode, setZoneMode] = useState(false);
   const [zoneDraft, setZoneDraft] = useState<Rect | null>(null);
   const [zoneFields, setZoneFields] = useState({ x: 10, y: 10, w: 20, h: 20 });
+  const zipInput = useRef<HTMLInputElement>(null),
+    projectInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null),
     folderInput = useRef<HTMLInputElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null),
@@ -371,6 +373,70 @@ function App() {
       setBusy(false);
     }
   };
+  const importZip = async (file: File, project: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    setStatus(project ? "Ouverture du projet…" : "Import ZIP…");
+    try {
+      const data = await api<{
+        photos: { photo: LocalPhoto; duplicate: boolean }[];
+        scene: Scene | null;
+      }>(project ? "/api/projects/open" : "/api/zip", {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: file,
+      });
+      const all = await api<{ photos: LocalPhoto[] }>("/api/photos");
+      setPhotos(all.photos);
+      await Promise.all(all.photos.map(refreshImage));
+      if (data.scene) {
+        commit(data.scene);
+        setSelected(data.scene.ids[0]);
+        setMoveFrames(false);
+      } else {
+        const ids = [...new Set([...scene.ids, ...data.photos.map((p) => p.photo.id)])];
+        commit({ ...scene, ids, freeCells: undefined });
+        setSelected(data.photos[0]?.photo.id);
+      }
+      setStatus(
+        project
+          ? `Projet ouvert · ${data.photos.length} source(s)`
+          : `ZIP importé · ${data.photos.length} photo(s), dont ${data.photos.filter((p) => p.duplicate).length} doublon(s)`,
+      );
+    } catch (e) {
+      setStatus((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const saveProject = async () => {
+    if (busy || !scene.ids.length) return;
+    setBusy(true);
+    setStatus("Préparation du projet autonome…");
+    try {
+      const r = await fetch("/api/projects/save", {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify(scene),
+      });
+      if (!r.ok) {
+        const e = await r.json();
+        throw Error(e.message ?? "Sauvegarde impossible.");
+      }
+      const blob = await r.blob(),
+        url = URL.createObjectURL(blob),
+        a = document.createElement("a");
+      a.href = url;
+      a.download = "mosaic.pmosaic";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      setStatus(`Projet sauvegardé · ${(blob.size / 1e6).toFixed(2)} Mo`);
+    } catch (e) {
+      setStatus((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
   const toggle = (id: string) =>
     update({
       ids: scene.ids.includes(id) ? scene.ids.filter((x) => x !== id) : [...scene.ids, id],
@@ -543,6 +609,28 @@ function App() {
           e.target.value = "";
         }}
       />
+      <input
+        type="file"
+        ref={zipInput}
+        hidden
+        accept=".zip,application/zip"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void importZip(file, false);
+          e.target.value = "";
+        }}
+      />
+      <input
+        type="file"
+        ref={projectInput}
+        hidden
+        accept=".pmosaic,.zip"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) void importZip(file, true);
+          e.target.value = "";
+        }}
+      />
       <div className={"shell" + (!left ? " no-left" : "") + (!right ? " no-right" : "")}>
         <aside
           id="panel-left"
@@ -571,6 +659,26 @@ function App() {
             <button disabled={busy} onClick={() => folderInput.current?.click()}>
               <Icon name="folder" /> Dossier
             </button>
+          </div>
+          <div className="archive-actions">
+            <button disabled={busy} onClick={() => zipInput.current?.click()}>
+              Archive ZIP
+            </button>
+            <details>
+              <summary>Projet</summary>
+              <div className="detail">
+                <button disabled={busy || !scene.ids.length} onClick={() => void saveProject()}>
+                  Sauvegarder le projet
+                </button>
+                <button disabled={busy} onClick={() => projectInput.current?.click()}>
+                  Ouvrir un projet
+                </button>
+                <p className="subtle">
+                  Le projet contient les sources et la composition. L’ouverture remplace la scène
+                  active, sans effacer les photos déjà importées.
+                </p>
+              </div>
+            </details>
           </div>
           <div className="gallery">
             {photos.map((p) => (

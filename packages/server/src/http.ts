@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import Fastify, { type FastifyInstance } from "fastify";
 import { ImportError, PhotoStore, type ImportLimits } from "./store.ts";
+import { importArchive, saveProject } from "./archive.ts";
 import type { Detector } from "./faces.ts";
 import { validateExport, renderExport, exportDimensions, exportWarnings } from "./render.ts";
 
@@ -53,7 +54,10 @@ export async function createLocalServer(
       return reply.code(401).send({ code: "UNAUTHORIZED", message: "Session non autorisée." });
     // Browser File/Blob uploads have a known byte length. Reject unbounded bodies
     // and JSON/multipart before Fastify attempts to buffer them.
-    if (req.method === "POST" && ["/api/export", "/api/export/preview"].includes(req.url)) {
+    if (
+      req.method === "POST" &&
+      ["/api/export", "/api/export/preview", "/api/projects/save"].includes(req.url)
+    ) {
       if (
         req.headers["content-type"] !== "application/json" ||
         Number(req.headers["content-length"] ?? 0) > 65536
@@ -72,7 +76,14 @@ export async function createLocalServer(
           .code(411)
           .send({ code: "LENGTH_REQUIRED", message: "Taille du fichier requise." });
       const n = Number(length);
-      if (!Number.isSafeInteger(n) || n <= 0 || n > store.limits.maxFileBytes)
+      if (
+        !Number.isSafeInteger(n) ||
+        n <= 0 ||
+        n >
+          (["/api/zip", "/api/projects/open"].includes(req.url)
+            ? store.limits.maxSessionBytes + 1024 * 1024
+            : store.limits.maxFileBytes)
+      )
         return reply.code(413).send({ code: "BYTE_LIMIT", message: "Limite d’import dépassée." });
     } else if (req.headers["transfer-encoding"] || Number(req.headers["content-length"] ?? 0) > 0) {
       return reply
@@ -168,6 +179,31 @@ export async function createLocalServer(
   app.delete<{ Params: { id: string } }>("/api/photos/:id", async (req, reply) => {
     await store.remove(req.params.id);
     return reply.code(204).send();
+  });
+  let archiveBusy = false;
+  for (const [route, project] of [
+    ["/api/zip", false],
+    ["/api/projects/open", true],
+  ] as const) {
+    app.post(route, { bodyLimit: store.limits.maxSessionBytes + 1024 * 1024 }, async (req) => {
+      if (!(req.body instanceof Readable))
+        throw new ImportError("INVALID_REQUEST", "Archive binaire requise.", 400);
+      if (archiveBusy) throw new ImportError("BUSY", "Une archive est déjà en cours.", 409);
+      archiveBusy = true;
+      try {
+        return await importArchive(store, req.body, Number(req.headers["content-length"]), project);
+      } finally {
+        archiveBusy = false;
+      }
+    });
+  }
+  app.post("/api/projects/save", { bodyLimit: 65536 }, async (req, reply) => {
+    const data = await saveProject(store, req.body);
+    return reply
+      .type("application/zip")
+      .header("Content-Disposition", 'attachment; filename="mosaic.pmosaic"')
+      .header("Content-Length", data.size)
+      .send(data.stream);
   });
   app.post("/api/export/preview", { bodyLimit: 65536 }, async (req) => {
     const photos = store.list(),
