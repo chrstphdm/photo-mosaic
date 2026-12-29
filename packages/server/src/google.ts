@@ -427,11 +427,18 @@ export class GoogleImport {
           const r = await this.request(url.href + "=d", { headers }, signal);
           if (!r.body) throw Error();
           const length = r.headers.get("content-length");
-          const result = await this.store.import(
-            f.filename ?? "",
-            Readable.from(r.body as unknown as AsyncIterable<Uint8Array>),
-            length && !r.headers.get("content-encoding") ? Number(length) : undefined,
-          );
+          const stream = Readable.from(r.body as unknown as AsyncIterable<Uint8Array>);
+          let result;
+          try {
+            result = await this.store.import(
+              f.filename ?? "",
+              stream,
+              length && !r.headers.get("content-encoding") ? Number(length) : undefined,
+            );
+          } finally {
+            if (!stream.destroyed) stream.destroy();
+          }
+
           s.ids.push(result.photo.id);
           if (result.duplicate) s.duplicates++;
         } catch {

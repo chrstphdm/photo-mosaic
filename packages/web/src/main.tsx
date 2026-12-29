@@ -682,24 +682,26 @@ function App() {
               </div>
             </details>
           </div>
-          <button
-            disabled={busy || !!googleOpen}
-            onClick={() => {
-              setBusy(true);
-              setGoogleOpen("photos");
-            }}
-          >
-            Google Photos
-          </button>
-          <button
-            disabled={busy || !!googleOpen}
-            onClick={() => {
-              setBusy(true);
-              setGoogleOpen("drive");
-            }}
-          >
-            Google Drive
-          </button>
+          <div className="import-actions cloud-actions">
+            <button
+              disabled={busy || !!googleOpen}
+              onClick={() => {
+                setBusy(true);
+                setGoogleOpen("photos");
+              }}
+            >
+              Google Photos
+            </button>
+            <button
+              disabled={busy || !!googleOpen}
+              onClick={() => {
+                setBusy(true);
+                setGoogleOpen("drive");
+              }}
+            >
+              Google Drive
+            </button>
+          </div>
           {googleOpen && (
             <GooglePanel
               kind={googleOpen}

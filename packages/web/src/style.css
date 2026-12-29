@@ -861,13 +861,24 @@ dialog::backdrop {
   display: grid;
   gap: 7px;
 }
+.cloud-actions {
+  padding-top: 0;
+  flex: none;
+}
+.cloud-actions button {
+  min-width: 0;
+  font-size: 12px;
+}
 .google-panel {
   display: grid;
   gap: 8px;
   padding: 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 8px;
-  margin: 8px 0;
+  margin: 0 9px 10px;
+  background: var(--surface);
+  min-height: 0;
+  overflow: auto;
   overflow-wrap: anywhere;
 }
 .google-panel p {
