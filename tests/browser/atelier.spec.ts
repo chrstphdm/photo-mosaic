@@ -77,6 +77,8 @@ test("import, select, prioritize, diagnose and undo in the integrated atelier", 
   await expect(
     page.getByRole("button", { name: "Revenir à la disposition automatique" }),
   ).toBeVisible();
+  await expect(page.locator(".fit-caption")).toContainText("Déplacer les cadres");
+  await page.screenshot({ path: ".impeccable/review/free-active.png" });
   await page.getByLabel("Échanger avec").selectOption({ label: "Portrait.png" });
   await page.getByRole("button", { name: "Revenir à la disposition automatique" }).click();
   await page.getByRole("button", { name: "Proposer un format automatique" }).click();

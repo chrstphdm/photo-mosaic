@@ -169,6 +169,8 @@ function App() {
   } | null>(null);
   const zoneStart = useRef<{ x: number; y: number } | null>(null);
   const [zoneMode, setZoneMode] = useState(false);
+  const [zoneDraft, setZoneDraft] = useState<Rect | null>(null);
+  const [zoneFields, setZoneFields] = useState({ x: 10, y: 10, w: 20, h: 20 });
   const fileInput = useRef<HTMLInputElement>(null),
     folderInput = useRef<HTMLInputElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null),
@@ -428,6 +430,8 @@ function App() {
         y: fd.original.y + (xy.y - fd.startY) / contentHeight(h, fd.scene),
       });
       setDraft(fd.latest);
+      if (fd.latest === fd.scene && Math.hypot(xy.x - fd.startX, xy.y - fd.startY) > 5)
+        setStatus("Déplacement bloqué : réduisez le cadre ou échangez les photos.");
       return;
     }
     const d = drag.current;
@@ -703,13 +707,21 @@ function App() {
           >
             {scene.ids.length ? (
               <>
-                <span className="fit-caption">{formatSpec(scene).label} · aperçu</span>
+                <span className="fit-caption">
+                  {formatSpec(scene).label} ·{" "}
+                  {scene.freeCells
+                    ? moveFrames
+                      ? "Déplacer les cadres"
+                      : "Disposition libre · recadrer les photos"
+                    : "aperçu"}
+                </span>
                 <div className="canvas-wrap" style={{ width: displayWidth }}>
                   <canvas
                     ref={canvas}
                     width={w}
                     height={h}
                     tabIndex={0}
+                    style={{ cursor: moveFrames && scene.freeCells ? "move" : undefined }}
                     aria-label="Mosaïque. Sélectionnez une photo, déplacez-la avec la souris ou les flèches."
                     onPointerDown={begin}
                     onPointerMove={move}
@@ -1106,6 +1118,7 @@ function App() {
                   min="0"
                   max="30"
                   value={scene.gap}
+                  disabled={!!scene.freeCells}
                   onChange={(e) => update({ gap: +e.target.value })}
                 />
               </label>
@@ -1118,9 +1131,15 @@ function App() {
                   min="0"
                   max="50"
                   value={scene.margin}
+                  disabled={!!scene.freeCells}
                   onChange={(e) => update({ margin: +e.target.value })}
                 />
               </label>
+              {scene.freeCells && (
+                <p className="subtle">
+                  Espacement et marge s’appliquent aux propositions automatiques.
+                </p>
+              )}
               <label className="color-field">
                 Fond de la mosaïque{" "}
                 <input
@@ -1282,7 +1301,25 @@ function App() {
                     };
                     e.currentTarget.setPointerCapture(e.pointerId);
                   }}
+                  onPointerMove={(e) => {
+                    const a = zoneStart.current;
+                    if (!a || !zoneMode) return;
+                    const b = e.currentTarget.getBoundingClientRect();
+                    const x = Math.max(0, Math.min(1, (e.clientX - b.left) / b.width)),
+                      y = Math.max(0, Math.min(1, (e.clientY - b.top) / b.height));
+                    setZoneDraft({
+                      x: Math.min(a.x, x),
+                      y: Math.min(a.y, y),
+                      w: Math.abs(a.x - x),
+                      h: Math.abs(a.y - y),
+                    });
+                  }}
+                  onPointerCancel={() => {
+                    zoneStart.current = null;
+                    setZoneDraft(null);
+                  }}
                   onPointerUp={(e) => {
+                    setZoneDraft(null);
                     const a = zoneStart.current;
                     zoneStart.current = null;
                     if (!a || !zoneMode) return;
@@ -1342,6 +1379,18 @@ function App() {
                       </React.Fragment>
                     );
                   })}
+                  {zoneDraft && (
+                    <rect
+                      x={zoneDraft.x * 1000}
+                      y={zoneDraft.y * 1000}
+                      width={zoneDraft.w * 1000}
+                      height={zoneDraft.h * 1000}
+                      stroke="#8b5cf6"
+                      fill="#8b5cf633"
+                      vectorEffect="non-scaling-stroke"
+                      strokeWidth="2"
+                    />
+                  )}
                   {(scene.manualZones?.[photo.id] ?? []).map((r, i) => (
                     <rect
                       key={"manual" + i}
@@ -1402,10 +1451,57 @@ function App() {
                   Retirer la dernière zone
                 </button>
               </div>
+              <details>
+                <summary>Définir une zone au clavier</summary>
+                <div className="detail custom-grid">
+                  {(["x", "y", "w", "h"] as const).map((k, i) => (
+                    <label className="field" key={k}>
+                      {["Zone X (%)", "Zone Y (%)", "Largeur zone (%)", "Hauteur zone (%)"][i]}
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={zoneFields[k]}
+                        onChange={(e) => setZoneFields((v) => ({ ...v, [k]: +e.target.value }))}
+                      />
+                    </label>
+                  ))}
+                  <button
+                    disabled={
+                      zoneFields.x < 0 ||
+                      zoneFields.y < 0 ||
+                      zoneFields.w < 0.5 ||
+                      zoneFields.h < 0.5 ||
+                      zoneFields.x + zoneFields.w > 100 ||
+                      zoneFields.y + zoneFields.h > 100 ||
+                      (scene.manualZones?.[photo.id]?.length ?? 0) >= 20
+                    }
+                    onClick={() =>
+                      update({
+                        manualZones: {
+                          ...scene.manualZones,
+                          [photo.id]: [
+                            ...(scene.manualZones?.[photo.id] ?? []),
+                            {
+                              x: zoneFields.x / 100,
+                              y: zoneFields.y / 100,
+                              w: zoneFields.w / 100,
+                              h: zoneFields.h / 100,
+                            },
+                          ],
+                        },
+                      })
+                    }
+                  >
+                    Ajouter la zone
+                  </button>
+                </div>
+              </details>
               <div className="legend">
                 <span>Vert : visage préservé</span>
                 <span>Rouge : visage rogné</span>
                 <span>Pointillé : marge</span>
+                <span>Violet : zone manuelle (comptée dans les marges)</span>
                 <span>Bleu : cadrage</span>
               </div>
               <button
